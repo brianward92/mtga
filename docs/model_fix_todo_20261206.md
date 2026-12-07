@@ -39,9 +39,15 @@ Restore the frozen protocol bytes and stop the formatter from touching them:
 cd ~/src/mtga
 git checkout eval-protocol-v1.1 -- mtga/foundation/evalproto.py tests/test_evalproto.py
 git diff --stat eval-protocol-v1.1 -- mtga/foundation/evalproto.py tests/test_evalproto.py  # expect empty
-# add both paths to extend-exclude for black and ruff in pyproject.toml
 pytest tests/test_evalproto.py
 ```
+
+The repo has no `pyproject.toml` or other lint config; the "style: lint."
+commits (1863319, 81f07d7) came from a formatter run outside the repo. To
+guard the bytes, create `pyproject.toml` with
+`[tool.black] extend-exclude = "mtga/foundation/evalproto.py|tests/test_evalproto.py"`
+and `[tool.ruff] extend-exclude = ["mtga/foundation/evalproto.py", "tests/test_evalproto.py"]`,
+then commit the restore and the config together on this branch.
 
 Then, in order:
 
