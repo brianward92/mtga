@@ -26,19 +26,38 @@ Brian has stopped playing; the goal is a correct, current model, not new feature
 - n41 (`bward`) rejects key SSH, so its 17lands/Scryfall ingest state cannot
   be checked; this Mac's 17lands raw copy is stale since 2026-07-07.
 
-## TODO
+## Done
 
-- [ ] Restore `evalproto.py` and `tests/test_evalproto.py` to the
-  `eval-protocol-v1.1` bytes and exclude them from the formatter (black/ruff
-  `extend-exclude`) so lint stops drifting the frozen protocol.
-- [ ] Restore SSH access to n41 (or move ingest here), then pull 17lands public
-  draft data for every 2026 set released since MSH (HOB, FRA, TRK, ...).
+- 2026 lookback written (findings above): the app model, data cutoff, the HOB
+  out-of-sample result, the `evalproto.py` drift and the TRK asset state.
+
+## Next action
+
+Restore the frozen protocol bytes and stop the formatter from touching them:
+
+```
+cd ~/src/mtga
+git checkout eval-protocol-v1.1 -- mtga/foundation/evalproto.py tests/test_evalproto.py
+git diff --stat eval-protocol-v1.1 -- mtga/foundation/evalproto.py tests/test_evalproto.py  # expect empty
+# add both paths to extend-exclude for black and ruff in pyproject.toml
+pytest tests/test_evalproto.py
+```
+
+Then, in order:
+
+- [ ] Pull 17lands public draft data for every 2026 set since MSH (HOB, FRA,
+  TRK, ...) once ingest works (see Blockers).
 - [ ] Score each 2026 set with the frozen model under protocol v1.1 (top-1,
-  top-3, log loss, ECE, cluster bootstrap CIs) and write one table, set by
-  set, so degradation is measured, not inferred.
-- [ ] Retrain or fine-tune on data through the latest set; compare against
+  top-3, log loss, ECE, cluster bootstrap CIs) into one set-by-set table.
+- [ ] Retrain or fine-tune through the latest set; compare against
   `v20260809_final_d256` with `paired_bootstrap_diff` on the same drafts.
-- [ ] Decide on TRK: review the 2026-11-25 assets, rebuild against the new
-  model, then commit `sets/TRK/` and `sets/index.json` together.
-- [ ] Add a staleness check: warn in the app when a set's assets or the model
-  predate the newest 17lands data by more than 30 days.
+- [ ] Review the 2026-11-25 TRK assets, rebuild against the new model, then
+  commit `sets/TRK/` and `sets/index.json` together.
+- [ ] Add a staleness warning in the app when set assets or the model predate
+  the newest 17lands data by more than 30 days.
+
+## Blockers
+
+- n41 (`bward`) rejects key SSH (since 2026-09-22), so fresh 17lands data
+  needs either Brian restoring the key on n41 or moving ingest to this Mac.
+  The first next action (protocol restore) is not blocked.
