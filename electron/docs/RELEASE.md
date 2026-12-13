@@ -125,6 +125,18 @@ uses its normal serving condition (from the model metadata), which differs
 from the saved P1P1 forecast condition. Therefore live grades need not match
 the paper's FRA letter grades exactly.
 
+### Star Trek
+
+TRK (built 2026-11-25 from the 2026-11-25 Scryfall snapshot) uses the
+ordinary builder, but Scryfall had no TRK Arena ids yet. The grpIds came from
+a one-off `--arena-ids` JSON generated from the installed Arena card database
+(`ExpansionCode = 'TRK'`, primary non-token cards, matched by normalised name;
+Arena spells *All Good Things . . .* with spaced dots). Run the builder with
+`.venv-embed/bin/python` so the new names get text embeddings. Once Scryfall
+publishes the ids, rebuild without the overlay. Regenerate `arena-cards.json`
+with `scripts/build_arena_mapping.py --emit-app-cards` so TRK cards sort the
+way Arena sorts them.
+
 ## Permissions
 
 Draft recommendations use permission-free Arena window geometry and the
