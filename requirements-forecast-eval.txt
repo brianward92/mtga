@@ -1,6 +1,7 @@
-# HOB forecast evaluation, fitted benchmark, and report generation.
+# Frozen full-draft and forecast evaluation, fitted reference, and reporting.
 numpy
 pandas
 scipy
 pyarrow
 matplotlib
+onnxruntime

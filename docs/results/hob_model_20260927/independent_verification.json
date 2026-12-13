@@ -1,0 +1,105 @@
+{
+  "verified_at_utc": "2026-09-28T02:37:58.538310+00:00",
+  "predictions_sha256": "374075c073d20df4891525695878698f7a8fa8628f8a1ed1cc0b33c66a33a54e",
+  "raw_snapshot_sha256": "e4388244f7b0678f45b6c665126e54d9ec3e2c465d11be5b20a8faefd3e4015f",
+  "reconstructed_assets_sha256": "f2b329f505d22d07d51be7afe5faab2c31c1299f23e711f018b2dae46179ddbe",
+  "metrics_csv_sha256": "9336ce1201fe77c08c5e13ac1683332576b69a9e2f09c42a98764f8b0f4947ac",
+  "by_position_csv_sha256": "6ebd11908d3c9f89eabc0dff3a58bf4137a0a1ce5c734f9029daf70d0cb32905",
+  "population_checks": {
+    "rows": 1833289,
+    "drafts": 43650,
+    "forced_picks": 130939,
+    "duplicate_draft_pack_pick_keys": 0,
+    "excluded_rows": 0
+  },
+  "metric_recomputation": {
+    "implementation": "original mtga.foundation.evalproto point estimators applied independently to complete cached predictions",
+    "four_metric_estimates_checked": 16,
+    "metric_absolute_tolerance": 1e-12,
+    "populations": [
+      {
+        "population": "all",
+        "picks": "all_picks",
+        "rows": 1833289,
+        "drafts": 43650,
+        "absolute_differences_from_published": {
+          "top1": 0.0,
+          "top3": 0.0,
+          "log_loss": 0.0,
+          "ece": 2.7755575615628914e-17,
+          "random_top1": 2.2698509738461325e-13,
+          "mean_top_prob": 0.0
+        }
+      },
+      {
+        "population": "all",
+        "picks": "non_forced",
+        "rows": 1702350,
+        "drafts": 43650,
+        "absolute_differences_from_published": {
+          "top1": 0.0,
+          "top3": 0.0,
+          "log_loss": 0.0,
+          "ece": 2.7755575615628914e-17,
+          "random_top1": 1.5628331961892172e-12,
+          "mean_top_prob": 0.0
+        }
+      },
+      {
+        "population": "expert",
+        "picks": "all_picks",
+        "rows": 289884,
+        "drafts": 6902,
+        "absolute_differences_from_published": {
+          "top1": 0.0,
+          "top3": 0.0,
+          "log_loss": 0.0,
+          "ece": 5.551115123125783e-17,
+          "random_top1": 2.332578574737454e-13,
+          "mean_top_prob": 0.0
+        }
+      },
+      {
+        "population": "expert",
+        "picks": "non_forced",
+        "rows": 269178,
+        "drafts": 6902,
+        "absolute_differences_from_published": {
+          "top1": 0.0,
+          "top3": 0.0,
+          "log_loss": 2.220446049250313e-16,
+          "ece": 0.0,
+          "random_top1": 2.0838886172214188e-13,
+          "mean_top_prob": 0.0
+        }
+      }
+    ]
+  },
+  "positional_claim_checks": [
+    {
+      "pack": 1,
+      "minimum_chance_normalized_pick": 2
+    },
+    {
+      "pack": 2,
+      "minimum_chance_normalized_pick": 3
+    },
+    {
+      "pack": 3,
+      "minimum_chance_normalized_pick": 4
+    }
+  ],
+  "independent_raw_context_inference": {
+    "implementation": "existing mtga.models.draftfm.OnnxDraftFMModel serving class; packs and pool copies constructed directly from raw CSV; original dataset skill encoders",
+    "new_evaluator_feed_builder_used": false,
+    "cases": 15,
+    "packs_covered": 3,
+    "forced_cases": 3,
+    "candidate_count_mismatches": 0,
+    "target_rank_mismatches": 0,
+    "max_absolute_pick_probability_error": 1.1955435208488296e-07,
+    "max_absolute_top_probability_error": 1.564118370378509e-07,
+    "probability_absolute_tolerance": 1e-06
+  },
+  "result": "passed"
+}
