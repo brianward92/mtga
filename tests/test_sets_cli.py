@@ -509,6 +509,10 @@ def test_next_steps_data_but_no_eval(tree):
     private = tree[1] / "eval" / "DAT" / FMT
     assert f"private outputs: {private}" in steps[0]["lines"]
     assert "public outputs:  docs/results/dat_model_<YYYYMMDD>/" in steps[0]["lines"]
+    # the plain command stops when the draft file names cards the bundle lacks
+    assert any(
+        "section (d): --extra-assets and --alias" in line for line in steps[0]["lines"]
+    )
     # the stub takes formats from local files and quirks from the curated sidecar
     stub = steps[1]["stub"]
     built = eval("{" + "\n".join(stub) + "}", {"SetSpec": corpus.SetSpec})
@@ -518,6 +522,44 @@ def test_next_steps_data_but_no_eval(tree):
         )
     }
     assert all(len(line) <= 88 for line in stub)
+
+
+def test_next_steps_file_that_is_not_a_draft_format_is_left_out(tree):
+    # 17Lands publishes TRK's Premier data as PremierDraftCombined, which also
+    # holds ContenderDraft rows. The evaluator refuses that --format name and
+    # that file, and corpus.CORPUS has no such format.
+    raw_dir = tree[1] / "17lands" / "raw"
+    _raw(raw_dir, "BUN", fmt="PremierDraftCombined")
+    trad = _raw(raw_dir, "BUN", fmt="TradDraft")
+    facts, steps = _steps(tree, "BUN")
+    assert [f["format"] for f in facts["raw_draft"]] == [
+        "PremierDraftCombined",
+        "TradDraft",
+    ]
+    assert _commands(steps) == [
+        "PYTHONPATH=. .venv/bin/python scripts/eval_set_model.py --set BUN "
+        "--format TradDraft all",
+    ]
+    evaluate, train = steps
+    left_out = (
+        "Left out: the local PremierDraftCombined draft file, whose name is not "
+        "a draft format (PremierDraft, TradDraft). See docs/set_update_runbook.md, "
+        "section (c)."
+    )
+    assert left_out in evaluate["lines"] and left_out in train["lines"]
+    assert train["stub"] == ['    "BUN": SetSpec("BUN", ("TradDraft",), "modern"),']
+    # with only that file the set still has no draft file the tools can take
+    trad.unlink()
+    _, steps = _steps(tree, "BUN")
+    assert _commands(steps) == [
+        _download("BUN"),
+        "PYTHONPATH=. .venv/bin/python scripts/eval_set_model.py --set BUN all",
+    ]
+    assert left_out in steps[1]["lines"]
+    assert steps[2]["stub"] == [
+        '    "BUN": SetSpec("BUN", ("PremierDraft", "TradDraft"), "modern"),'
+    ]
+    assert any("assumed" in line for line in steps[2]["lines"])
 
 
 def test_next_steps_evaluated_set_with_stale_bundle(tree):

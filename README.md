@@ -38,6 +38,12 @@ machinery as a familiar one.
   57.34% top-1 and 88.69% top-3 agreement over 1,833,289 picks from 43,650
   Premier Draft drafts, and 54.06% top-1 when forced picks are removed. No
   HOB data entered training.
+- **Out of sample on the next two sets** (Premier Draft, same method):
+  Reality Fracture (FRA) 53.22% top-1 and 86.16% top-3 over 3,430,369 picks
+  ([`metrics.csv`](docs/results/fra_model_20261212/metrics.csv)), and Star
+  Trek (TRK) 55.93% and 87.46% over 1,530,238 picks
+  ([`metrics.csv`](docs/results/trk_model_20261212/metrics.csv)). Uniform
+  chance is 23.2% on all three sets.
 
 Start here:
 
@@ -204,7 +210,7 @@ remains for the box that runs it. Card stats come from 17Lands public data
 
 Server pieces (all in `mtga/lands/`, `mtga/models/`, `mtga/draft_api.py`):
 
-1. `scripts/run_17lands_download.py` — ETag-conditional S3 sync of
+1. `scripts/run_17lands_download.py` — ETag-conditional sync of
    `draft_data`/`game_data` per tracked set/format (see
    `mtga/lands/config.py`), plus a strictly once-per-day cache of the site's
    `card_ratings`/`color_ratings` JSON (the new-set cold-start feed).

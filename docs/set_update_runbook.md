@@ -54,12 +54,32 @@ PYTHONPATH=. .venv/bin/python scripts/run_17lands_download.py --sets XYZ --types
 This writes `<DATA_ROOT>/17lands/raw/draft_data_public.XYZ.<Format>.csv.gz`
 with a `.meta.json` sidecar. Without `--types draft --no-ratings` it also
 syncs game data and the once-a-day site ratings. `--dry-run` lists the jobs.
+`--formats A,B` names the files to ask for (default `PremierDraft,TradDraft`).
 
-On 2026-12-12 the public 17Lands S3 bucket answered 403 for every object
-tried from this machine, including the MSH file that downloaded in July. The
-downloader reports 403 and 404 alike as "not published"
-(`mtga/lands/download.py`), so check that a known old file is reachable
-before concluding that a set has no data.
+- The files are at `https://data.17landscapes.com/analysis_data`
+  (`DATA_BASE` in `mtga/lands/config.py`). 17Lands moved them there from the
+  `17lands-public` S3 bucket in November 2026 and kept the paths. The old
+  bucket answered 403 for every file requested on 2026-12-12.
+- The catalog of published files is
+  `https://www.17lands.com/api/public_datasets`. Read it for the event types
+  a set has before downloading.
+- The downloader reports 404 as "not published" and stops with an error on
+  403 (`mtga/lands/download.py`).
+
+TRK: the catalog lists its draft data under `PremierDraftCombined`,
+`TradDraft` and `PickTwoDraft`, so download it with
+`--formats PremierDraftCombined,TradDraft`. The Combined file (modified
+2026-12-08) holds 1,530,238 PremierDraft rows and 50,484 ContenderDraft
+rows, and the evaluator refuses a file with two event types. The TRK result
+scores the PremierDraft rows, copied unchanged into
+`draft_data_public.TRK.PremierDraftCombined.PremierDraft-rows.csv.gz`. Its
+sidecar records the source file's sha256 and the filter under
+`derived_from`. No script in the repository writes that file.
+
+A plain `draft_data_public.TRK.PremierDraft.csv.gz` (modified 2026-11-26)
+also downloaded on 2026-12-12. It is absent from the catalog and ends on
+2026-11-22, 13 days before the Combined file. It is the evaluator's default
+`--drafts` path, so pass `--drafts` for TRK.
 
 ## (d) Out-of-sample evaluation of the frozen model
 
@@ -77,6 +97,20 @@ the draft file's retrieval date), `--model DIR` (default: the last tag under
   trained with (the name is case-sensitive). Otherwise the script stops.
 - `report` refuses to replace a different result already in the public
   directory: pass `--public-dir` to keep both, or `--overwrite` to replace it.
+  The FRA and TRK TradDraft results are in a `traddraft/` folder inside the
+  set's result folder, written with
+  `--public-dir docs/results/xyz_model_<YYYYMMDD>/traddraft`.
+- `--features PATH` scores with a sealed features file in place of the set
+  bundle, and checks it against a `features_manifest.json` beside it.
+  `--forecast CSV --forecast-sha SHA` reproduces a sealed first-pick forecast
+  before scoring. The FRA result used all three.
+- Every `pack_card_` name in the draft file needs a feature row. Otherwise
+  the script stops with "N draft-file cards have no features" and lists them.
+  `--extra-assets NPZ` (repeatable) fills the missing names from another
+  bundle's `assets.npz` with the same manifest hash, such as a bonus sheet
+  built with `build_app_bundle.py --set CODE --out DIR`.
+  `--alias 'DRAFT NAME=ASSET NAME'` (repeatable) gives the set's own row the
+  draft file's spelling. The summary records both under `feature_assembly`.
 - The model export is checked against a JSON file recording
   `checkpoint_sha256` and `export_sha256`. `--export-manifest PATH` names
   one. The default is `paper/data/followup_20260920/forecast_manifest.json`
@@ -91,8 +125,28 @@ the draft file's retrieval date), `--model DIR` (default: the last tag under
 (`config.sets` in its `meta.json`). The script refuses a set that is in the
 list unless `--allow-in-sample` is passed, and then labels every output
 in-sample. The method is [`hob_model_protocol_20260927.md`](hob_model_protocol_20260927.md)
-with the set as a parameter, and [`results/hob_model_20260927/`](results/hob_model_20260927/)
-is the first result.
+with the set as a parameter. The results so far are
+[`results/hob_model_20260927/`](results/hob_model_20260927/),
+[`results/fra_model_20261212/`](results/fra_model_20261212/) and
+[`results/trk_model_20261212/`](results/trk_model_20261212/).
+
+TRK needs `--extra-assets` and `--alias`. Its draft files name 341 cards.
+The 306-card TRK bundle lacks 30 of them, the Stardates bonus sheet
+(Scryfall set `sds`), and spells one card `All Good Things...` where the
+draft files say `All Good Things . . .`. The other five are basic lands,
+which come from `--basic-assets` for every set. The TRK result was run as:
+
+```bash
+HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONPATH=. .venv-embed/bin/python scripts/build_app_bundle.py --set SDS \
+  --scryfall <DATA_ROOT>/scryfall/default_cards-2026-11-25.jsonl.gz --out <DATA_ROOT>/eval/TRK/bonus_sheet
+PYTHONPATH=. .venv/bin/python scripts/eval_set_model.py --set TRK \
+  --drafts <DATA_ROOT>/17lands/raw/draft_data_public.TRK.PremierDraftCombined.PremierDraft-rows.csv.gz \
+  --extra-assets <DATA_ROOT>/eval/TRK/bonus_sheet/SDS/assets.npz \
+  --alias 'All Good Things . . .=All Good Things...' --date 20261212 all
+```
+
+The Stardates bundle is under the data root and outside git, so the TRK
+result needs that build step before it can be run again.
 
 ## (e) Update the model (retrain through the newest sets)
 
@@ -100,7 +154,9 @@ Run these as `PYTHONPATH=. .venv/bin/python scripts/...` unless shown otherwise.
 
 1. Register each new set: add a `SetSpec` after `"SOS"` in
    `mtga/lands/corpus.py` (`sets.py show XYZ` prints a stub) and raise the
-   31-set and 59-shard counts in `tests/test_corpus.py`.
+   31-set and 59-shard counts in `tests/test_corpus.py`. TRK has no
+   `PremierDraft` file in the 17Lands catalog (see (c)), so decide how its
+   PremierDraft rows enter the corpus before step 2.
 2. Download and curate: `run_17lands_download.py --corpus`, then
    `run_17lands_etl.py --corpus`. Both refuse MSH (`corpus.EVAL_ONLY`).
 3. Refit card features: `.venv-embed/bin/python scripts/build_card_features.py --embed`.
@@ -168,13 +224,14 @@ Run these as `PYTHONPATH=. .venv/bin/python scripts/...` unless shown otherwise.
 
 Blockers on this Mac as of 2026-12-12:
 
-- The training corpus is not here: `<DATA_ROOT>/17lands/raw` holds only the
-  MSH PremierDraft file and `<DATA_ROOT>/foundation/shards` does not exist.
+- The training corpus is not here: `<DATA_ROOT>/17lands/raw` holds draft
+  files for MSH, FRA and TRK only, and `<DATA_ROOT>/foundation/shards` does
+  not exist. Step 2 downloads the corpus again from the host in (c). That
+  download has not been run.
 - The shipped checkpoint `best.pt` (sha256 `9442f1de...`) is not here. The
   README points to the weights at `huggingface.co/brianward92/draftfm`.
 - `<DATA_ROOT>/models/_foundation/latest` points at the July
-  `f-full-20260705` export, not the shipped `v20260809_final_d256`.
-- 17Lands data access, as described in (c).
+  `f-full-20260705` export. The shipped model is `v20260809_final_d256`.
 
 ## (f) A model version is frozen
 

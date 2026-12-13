@@ -948,10 +948,29 @@ def _draft_formats(facts):
     return sorted(formats, key=lambda fmt: (fmt != DEFAULT_FORMAT, fmt))
 
 
+def _other_formats(facts, sources):
+    """Names of local draft files that are not a draft format.
+
+    17Lands publishes TRK's Premier data as PremierDraftCombined, which also
+    holds ContenderDraft rows. The evaluator refuses that name and that file,
+    and corpus.CORPUS has no such format.
+    """
+    return [f for f in _draft_formats(facts) if f not in sources.formats]
+
+
+def _other_formats_line(other, sources):
+    return (
+        f"Left out: the local {' and '.join(other)} draft file, whose name is "
+        f"not a draft format ({', '.join(sources.formats)}). See {RUNBOOK}, "
+        "section (c)."
+    )
+
+
 def setspec_stub(facts, sources):
     """A ready-to-paste corpus.CORPUS entry, in the registry's layout."""
     code = facts["code"]
-    formats = _draft_formats(facts) or list(sources.formats)
+    formats = [f for f in _draft_formats(facts) if f in sources.formats]
+    formats = formats or list(sources.formats)
     curated_meta = {}
     for fact in facts.get("files", []):
         if fact.get("kind") == "curated":
@@ -1065,8 +1084,10 @@ def next_steps(facts, catalog):
             }
         )
 
-    standard = [f for f in facts["raw_draft"] if f["standard"]]
-    elsewhere = [f for f in facts["raw_draft"] if not f["standard"]]
+    other = _other_formats(facts, sources)
+    usable = [f for f in facts["raw_draft"] if f["format"] in sources.formats]
+    standard = [f for f in usable if f["standard"]]
+    elsewhere = [f for f in usable if not f["standard"]]
     drafts_arg = ""
     if standard:
         formats = [f["format"] for f in standard]
@@ -1110,6 +1131,12 @@ def next_steps(facts, catalog):
                 f"{facts['eval']['folder']} does not count: it is "
                 f"{' and '.join(_mark_text(facts['eval']))}"
             )
+        lines.append(
+            "if it stops on draft-file cards with no features, see "
+            f"{RUNBOOK}, section (d): --extra-assets and --alias"
+        )
+        if other:
+            lines.append(_other_formats_line(other, sources))
         if not (sources.repo_root / "scripts" / "eval_set_model.py").is_file():
             lines.append("scripts/eval_set_model.py is not in this checkout yet")
         steps.append(
@@ -1164,7 +1191,9 @@ def next_steps(facts, catalog):
                     f'Insert after "{after}": CORPUS order is release order and '
                     "is the scaling-curve order."
                 )
-            if _draft_formats(facts):
+            if other:
+                lines.append(_other_formats_line(other, sources))
+            if set(_draft_formats(facts)) - set(other):
                 lines.append(
                     "Formats are the ones with local draft files: add any other "
                     "draft file 17Lands publishes."
