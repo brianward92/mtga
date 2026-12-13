@@ -182,6 +182,134 @@ def test_assets_cover_header_with_donor_basics_and_reject_unmapped(
         build(HEADER, sealed)
 
 
+def write_bundle(path, names, features, code, manifest_hash=HASH):
+    features = np.array(features, dtype=np.float16)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(
+        path,
+        features=features,
+        rarity_ids=features[:, 1:].argmax(1).astype(np.uint8),
+        names=np.array(names),
+        manifest_hash=np.array(manifest_hash),
+        set=np.array(code),
+    )
+    return path
+
+
+def test_extra_assets_and_aliases_fill_named_gaps_only(tmp_path, model_dir, sets_dir):
+    out = tmp_path / "private" / "features.npz"
+    donor = sets_dir / "BRO/assets.npz"
+    source = write_bundle(
+        tmp_path / "own.npz", ["Alpha", "Dots..."], CARD_FEATURES, "TST"
+    )
+    # The sheet's Alpha and Plains are never used: the set's own features and
+    # the basic-land donor come first.
+    sheet = write_bundle(
+        tmp_path / "sheet" / "assets.npz",
+        ["Plains", "Split Front // Split Back", "Alpha", "Other"],
+        [[7, 0, 0, 1], [6, 0, 1, 0], [8, 0, 0, 1], [5, 0, 0, 1]],
+        "SHT",
+    )
+    later = write_bundle(
+        tmp_path / "later.npz", ["Other", "Second"], [[2, 1, 0, 0]] * 2, "LTR"
+    )
+    header = ["Alpha", "Dots . . .", "Other", "Split Front", *BASICS]
+    alias = {"Dots . . .": "Dots..."}
+
+    def build(names=header, extra=(sheet,), aliases=alias):
+        return ev.build_assets(
+            "TST", names, source, donor, model_dir, 3, out, extra, aliases
+        )
+
+    # Nothing is filled or respelled unless it is named.
+    with pytest.raises(ValueError, match=r"3 draft-file cards.*Dots \. \. \..*Other"):
+        build(extra=(), aliases=None)
+    with pytest.raises(ValueError, match=r"1 draft-file cards.*Dots \. \. \."):
+        build(aliases=None)
+    with pytest.raises(ValueError, match=r"2 draft-file cards.*Other.*Split Front"):
+        build(extra=())
+
+    info = build()
+    assets = load_assets(out)
+    filled = ["Other", "Split Front // Split Back"]
+    assert assets["names"] == ["Alpha", "Dots . . .", *filled, *BASICS]
+    np.testing.assert_array_equal(assets["features"][:2], CARD_FEATURES)
+    np.testing.assert_array_equal(assets["features"][2:4], [[5, 0, 0, 1], [6, 0, 1, 0]])
+    np.testing.assert_array_equal(assets["features"][4:], [[0, 1, 0, 0]] * 5)
+    assert assets["rarity_ids"].tolist() == [0, 2, 2, 1, 0, 0, 0, 0, 0]
+    assert info["aliases"] == alias and info["basics_added"] == BASICS
+    assert info["extra_assets"] == [
+        {
+            "source": "assets.npz",
+            "source_sha256": ev.hob.sha(sheet),
+            "set": "SHT",
+            "built_at": None,
+            "names": ["Other", "Split Front"],
+        }
+    ]
+    assert json.loads(out.with_suffix(".json").read_text()) == info
+
+    # Later files supply only what earlier ones left missing.
+    info = build(names=header + ["Second"], extra=(sheet, later))
+    taken = [e["names"] for e in info["extra_assets"]]
+    assert taken == [["Other", "Split Front"], ["Second"]]
+    np.testing.assert_array_equal(load_assets(out)["features"][2], [5, 0, 0, 1])
+
+    with pytest.raises(ValueError, match="later.npz hold none of the 0 draft-file"):
+        build(extra=(sheet, later))
+    with pytest.raises(ValueError, match=r"1 draft-file cards.*Mystery Card"):
+        build(names=header + ["Mystery Card"])
+    other = write_bundle(tmp_path / "other.npz", ["Other"], [[5, 0, 0, 1]], "X", "h2")
+    with pytest.raises(ValueError, match="other.npz use a different manifest"):
+        build(extra=(other, sheet))
+    sealed = tmp_path / "sealed.npz"
+    np.savez(sealed, names=np.array(["Other"]), features=CARD_FEATURES[:1])
+    with pytest.raises(ValueError, match="sealed.npz are not a set bundle"):
+        build(extra=(sealed, sheet))
+    # An alias joins an unmapped draft name to one of the set's own cards.
+    for bad in ({"Alpha": "Dots..."}, {"Dots . . .": "Other"}, {"Nope": "Alpha"}):
+        with pytest.raises(ValueError, match="alias .* draft-file card with no"):
+            build(aliases=bad)
+
+
+def test_extra_assets_and_alias_reach_the_scorer_from_the_command_line(
+    data_root, tmp_path, model_dir, stubbed
+):
+    frame = pd.read_csv(write_drafts(tmp_path / "raw" / "plain.csv"))
+    frame = frame.rename(columns=lambda c: c.replace("Alpha", "Alpha . . ."))
+    frame["pick"] = frame.pick.replace("Alpha", "Alpha . . .")
+    frame["pack_card_Bonus Legend"], frame["pool_Bonus Legend"] = 1, 0
+    derived = {"file": "plain.csv", "sha256": "5" * 64, "filter": "none"}
+    drafts = paths.raw_dataset_path("draft", "TST", "PremierDraft")
+    frame.to_csv(drafts, index=False)
+    paths.meta_path(drafts).write_text(json.dumps({"derived_from": derived}))
+    sheet = write_bundle(
+        tmp_path / "sheet" / "assets.npz", ["Bonus Legend"], [[5, 0, 0, 1]], "SHT"
+    )
+    fill = ("--extra-assets", str(sheet), "--alias", "Alpha . . .=Alpha")
+
+    with pytest.raises(ValueError, match=r"2 draft-file cards have no features"):
+        run(model_dir, "--set", "TST", "assets")
+    with pytest.raises(ValueError, match="--alias wants 'DRAFT NAME=ASSET NAME'"):
+        run(model_dir, "--set", "TST", *fill[:2], "--alias", "Alpha . . .", "assets")
+    with pytest.raises(FileNotFoundError, match="no extra assets at"):
+        run(model_dir, "--set", "TST", "--extra-assets", str(sheet) + "x", "assets")
+    run(model_dir, "--set", "TST", *fill, "all")
+
+    private = data_root / "eval" / "TST" / "PremierDraft"
+    cached = json.loads((private / "prediction_summary.json").read_text())
+    assembly = cached["feature_assembly"]
+    assert assembly["aliases"] == {"Alpha . . .": "Alpha"}
+    assert [e["names"] for e in assembly["extra_assets"]] == [["Bonus Legend"]]
+    assert cached["input"]["derived_from"] == derived
+    assert (cached["scored_rows"], cached["vocab_size"]) == (36, 8)
+    assert cached["forced_picks"] == 0 and not any(cached["exclusions"].values())
+    # The stub ranks the never-picked bonus card above every pick.
+    predictions = pd.read_parquet(private / "predictions.parquet")
+    assert (predictions.target_rank >= 2).all()
+    assert predictions.n_options.tolist()[:3] == [4, 3, 2]
+
+
 def test_picks_per_pack_prefers_index_and_requires_agreement():
     index = {"sets": {"KTK": {"picks_per_pack": 15}}}
     assert ev.resolve_picks_per_pack("KTK", index) == 15

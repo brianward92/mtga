@@ -5,6 +5,7 @@ PYTHONPATH=. .venv/bin/python scripts/eval_set_model.py --set CODE all
 PYTHONPATH=. .venv/bin/python scripts/eval_set_model.py --set CODE
     [--format PremierDraft] {assets,predict,report,all}
     [--drafts PATH] [--date YYYYMMDD]
+    [--extra-assets NPZ]... [--alias 'DRAFT NAME=ASSET NAME']...
 
 assets   build <DATA_ROOT>/eval/<CODE>/<FORMAT>/features.npz for the draft header
 predict  verify inputs, score every observed pick, cache predictions privately
@@ -20,6 +21,12 @@ Refusals, each with its explicit opt-in:
   --bootstrap/--seed other than the protocol's  --nonstandard
 The draft file's expansion and event_type columns must equal --set and
 --format on every row, and --format must be one the model was trained with.
+
+Every pack_card_ column must map to a feature row or the assets phase fails.
+Cards the set's own features lack (a bonus sheet built as its own bundle by
+scripts/build_app_bundle.py --set SHEET --out DIR) come from --extra-assets,
+and a card the draft file spells differently is named with --alias;
+features.json records which names came from where.
 """
 
 import argparse
@@ -150,12 +157,34 @@ def map_names(names, asset_names):
     return indices
 
 
-def build_assets(set_code, names, source, basic_assets, model, picks_per_pack, out):
+def parse_alias(text):
+    """'DRAFT NAME=ASSET NAME' -> (draft name, asset name)."""
+    draft_name, _, asset_name = (part.strip() for part in text.partition("="))
+    if not (draft_name and asset_name):
+        raise ValueError(f"--alias wants 'DRAFT NAME=ASSET NAME', got {text!r}")
+    return draft_name, asset_name
+
+
+def build_assets(
+    set_code,
+    names,
+    source,
+    basic_assets,
+    model,
+    picks_per_pack,
+    out,
+    extra_assets=(),
+    aliases=None,
+):
     """Write load_assets-readable features covering every draft-header card.
 
     Rows come from `source` (a set bundle's assets.npz, or sealed forecast
     features with only names and features); basic lands the source lacks are
     taken from `basic_assets`, as the HOB feature recovery took them from BRO.
+    Other cards the source lacks are taken from `extra_assets`, in order: set
+    bundles built against the same feature manifest. `aliases` maps a draft
+    name to the source's spelling of the same card; the row keeps its features
+    and takes the draft name.
     """
     meta = json.loads((model / "meta.json").read_text())
     manifest = json.loads((model / "featurizer_manifest.json").read_text())
@@ -198,10 +227,63 @@ def build_assets(set_code, names, source, basic_assets, model, picks_per_pack, o
     one_hot = features[:, block["start"] : block["start"] + len(block["columns"])]
     rarity = src.get("rarity_ids", one_hot.argmax(1)).astype(np.uint8)
     asset_names = [str(n) for n in src["names"]]
+    aliases = dict(aliases or {})
+    unmapped = {
+        n for n, i in zip(names, hob.asset_indices(names, asset_names)) if i < 0
+    }
+    for draft_name, asset_name in aliases.items():
+        if draft_name not in unmapped or asset_name not in asset_names:
+            raise ValueError(
+                f"alias {draft_name!r}={asset_name!r}: the first must be a "
+                "draft-file card with no features, the second a card of "
+                f"{Path(source).name}"
+            )
+        asset_names[asset_names.index(asset_name)] = draft_name
     missing = [
         n for n, i in zip(names, hob.asset_indices(names, asset_names)) if i < 0
     ]
     basics = [n for n in missing if n in hob.BASICS]
+    extras = []
+    for path in extra_assets:
+        wanted = [n for n in missing if n not in hob.BASICS]
+        with np.load(path, allow_pickle=False) as z:
+            if "manifest_hash" not in z.files or "rarity_ids" not in z.files:
+                raise ValueError(
+                    f"extra assets {Path(path).name} are not a set bundle with "
+                    "manifest_hash and rarity_ids"
+                )
+            if str(z["manifest_hash"]) != expected:
+                raise ValueError(
+                    f"extra assets {Path(path).name} use a different manifest"
+                )
+            if z["features"].shape[1] != features.shape[1]:
+                raise ValueError(
+                    f"extra assets {Path(path).name} have another feature width"
+                )
+            extra_names = [str(n) for n in z["names"]]
+            found = hob.asset_indices(wanted, extra_names)
+            taken = [n for n, i in zip(wanted, found) if i >= 0]
+            if not taken:
+                raise ValueError(
+                    f"extra assets {Path(path).name} hold none of the "
+                    f"{len(wanted)} draft-file cards still lacking features"
+                )
+            rows = found[found >= 0]
+            features = np.concatenate(
+                [features, z["features"][rows].astype(features.dtype)]
+            )
+            rarity = np.concatenate([rarity, z["rarity_ids"][rows].astype(np.uint8)])
+            extras.append(
+                {
+                    "source": public_path(path),
+                    "source_sha256": hob.sha(path),
+                    "set": str(z["set"]) if "set" in z.files else None,
+                    "built_at": str(z["built_at"]) if "built_at" in z.files else None,
+                    "names": taken,
+                }
+            )
+        asset_names += [extra_names[i] for i in rows]
+        missing = [n for n in missing if n not in taken]
     if basics:
         with np.load(basic_assets, allow_pickle=False) as z:
             if str(z["manifest_hash"]) != expected:
@@ -235,6 +317,8 @@ def build_assets(set_code, names, source, basic_assets, model, picks_per_pack, o
         "basics_added": basics,
         "basic_assets": public_path(basic_assets) if basics else None,
         "basic_asset_sha256": hob.sha(basic_assets) if basics else None,
+        "extra_assets": extras,
+        "aliases": aliases,
         "feature_manifest_content_hash": expected,
         "features_sha256": hob.sha(out),
         "cards": len(asset_names),
@@ -271,6 +355,8 @@ def assets(args):
         args.model,
         ppp,
         args.private_dir / "features.npz",
+        args.extra_assets,
+        dict(parse_alias(text) for text in args.alias),
     )
     print(json.dumps(info, indent=2), flush=True)
 
@@ -304,7 +390,12 @@ def verify_drafts(drafts, private):
         "bytes": Path(drafts).stat().st_size,
         "retrieved_at": retrieved or mtime.isoformat(timespec="seconds"),
         "retrieved_at_source": "sidecar" if retrieved else "file modification time",
-        **{k: side[k] for k in ("url", "etag", "last_modified") if side.get(k)},
+        # derived_from: the source file and row filter of a derived draft file.
+        **{
+            k: side[k]
+            for k in ("url", "etag", "last_modified", "derived_from")
+            if side.get(k)
+        },
     }
     private.mkdir(parents=True, exist_ok=True)
     record_path.write_text(json.dumps(record, indent=2) + "\n")
@@ -814,6 +905,23 @@ def main(argv=None):
     parser.add_argument("--model", type=Path, help="default: last exported tag")
     parser.add_argument("--features", type=Path, help="sealed features npz")
     parser.add_argument("--basic-assets", type=Path, default=SETS / "BRO/assets.npz")
+    parser.add_argument(
+        "--extra-assets",
+        type=Path,
+        action="append",
+        default=[],
+        metavar="NPZ",
+        help="a set bundle's assets.npz supplying draft-file cards that the "
+        "set's own features lack, such as a bonus sheet (repeatable, in order)",
+    )
+    parser.add_argument(
+        "--alias",
+        action="append",
+        default=[],
+        metavar="'DRAFT NAME=ASSET NAME'",
+        help="a draft-file card that the set's features spell differently "
+        "(repeatable)",
+    )
     parser.add_argument("--private-dir", type=Path)
     parser.add_argument("--public-dir", type=Path)
     parser.add_argument("--allow-in-sample", action="store_true")
@@ -843,6 +951,11 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=SEED)
     args = parser.parse_args(argv)
     format_id_for(args.format)
+    for text in args.alias:
+        parse_alias(text)
+    for path in args.extra_assets:
+        if not path.exists():
+            raise FileNotFoundError(f"no extra assets at {public_path(path)}")
     if bool(args.forecast) != bool(args.forecast_sha):
         raise ValueError("--forecast and --forecast-sha must be given together")
     if args.date:
