@@ -1,6 +1,6 @@
 """Sync 17Lands public data to the local data root.
 
-Bulk S3 dumps (CC BY 4.0) are the sanctioned bulk path: conditional download
+Bulk data dumps (CC BY 4.0) are the sanctioned bulk path: conditional download
 via ETag, atomic .part rename, .meta.json sidecars. The site JSON endpoints
 (card_ratings / color_ratings) are fetched at most once per day per
 (set, format) and cached forever — never scraped in a loop.
@@ -62,10 +62,17 @@ def _stream_download(url, dest, remote_headers):
 def sync_url(url, dest, force=False):
     """Conditionally download url -> dest. Returns a sync-state string."""
     head = requests.head(url, headers=HEADERS, timeout=config.REQUEST_TIMEOUT)
-    if head.status_code in (403, 404):
-        # S3 returns 403 for missing keys without list permission; both mean
-        # "not published yet", the normal state for a new set's first weeks.
+    if head.status_code == 404:
+        # "Not published yet", the normal state for a new set's first weeks.
         return NOT_PUBLISHED
+    if head.status_code == 403:
+        # The data host answers 404 for a missing file. A 403 means the host
+        # refused the request, which is what the old S3 bucket did for every
+        # file after 17Lands moved the data in November 2026.
+        raise RuntimeError(
+            f"403 from {url}: the host refused the request. Check "
+            f"config.DATA_BASE against {config.SITE_BASE}/api/public_datasets."
+        )
     head.raise_for_status()
 
     if not force and dest.exists():
@@ -79,18 +86,18 @@ def sync_url(url, dest, force=False):
 
 
 def sync_dataset(set_code, limited_type, data_type, force=False):
-    url = f"{config.S3_BASE}/{data_type}_data/{data_type}_data_public.{set_code}.{limited_type}.csv.gz"
+    url = f"{config.DATA_BASE}/{data_type}_data/{data_type}_data_public.{set_code}.{limited_type}.csv.gz"
     dest = paths.raw_dataset_path(data_type, set_code, limited_type)
     return sync_url(url, dest, force=force)
 
 
 def sync_cards_csv(force=False):
-    return sync_url(f"{config.S3_BASE}/cards/cards.csv", paths.CARDS_CSV, force=force)
+    return sync_url(f"{config.DATA_BASE}/cards/cards.csv", paths.CARDS_CSV, force=force)
 
 
 def sync_abilities_csv(force=False):
     return sync_url(
-        f"{config.S3_BASE}/cards/abilities.csv", paths.ABILITIES_CSV, force=force
+        f"{config.DATA_BASE}/cards/abilities.csv", paths.ABILITIES_CSV, force=force
     )
 
 

@@ -1,6 +1,6 @@
 """Which sets/formats the draft assistant tracks, and 17Lands endpoints.
 
-Edit TRACKED_SETS as new sets release. Bulk S3 files are CC BY 4.0 and the
+Edit TRACKED_SETS as new sets release. Bulk data files are CC BY 4.0 and the
 sanctioned bulk path; the site JSON endpoints may be hit at most once per day
 per (set, format) and must be cached (see mtga/lands/download.py guards).
 Attribution requirement: anything user-facing shows "Data from 17Lands.com".
@@ -30,7 +30,10 @@ FORMAT_FALLBACKS = {
     "TradSealed": [],
 }
 
-S3_BASE = "https://17lands-public.s3.amazonaws.com/analysis_data"
+# 17Lands moved its public files here from the 17lands-public S3 bucket in
+# November 2026 (paths unchanged). The catalog of published files is
+# SITE_BASE + "/api/public_datasets".
+DATA_BASE = "https://data.17landscapes.com/analysis_data"
 SITE_BASE = "https://www.17lands.com"
 
 USER_AGENT = "mtga/0.2 (brian.ward.92@gmail.com)"

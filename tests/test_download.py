@@ -83,19 +83,30 @@ def test_sync_url_redownloads_when_meta_sidecar_missing(data_root):
     assert dest.read_bytes() == b"hello world"
 
 
-@pytest.mark.parametrize("status", [403, 404])
-def test_sync_url_not_published(data_root, status):
-    # S3 answers 403 for missing keys without list permission; both mean
-    # "not published yet" and must not be treated as an error.
+def test_sync_url_not_published(data_root):
+    # The data host answers 404 for a file it does not have: "not published
+    # yet", which must not be treated as an error.
     dest = paths.RAW_DIR / "file.csv.gz"
-    requests = _mock_requests(status=status)
+    requests = _mock_requests(status=404)
     with mock.patch.object(download, "requests", requests):
         assert download.sync_url("http://x/file", dest) == download.NOT_PUBLISHED
     requests.get.assert_not_called()
     assert not dest.exists()
 
 
-def test_sync_dataset_builds_s3_url_and_raw_path(data_root):
+def test_sync_url_refused_is_an_error(data_root):
+    # A 403 is the host refusing the request (the retired S3 bucket does this
+    # for every file). Reporting it as "not published" hid the move.
+    dest = paths.RAW_DIR / "file.csv.gz"
+    requests = _mock_requests(status=403)
+    with mock.patch.object(download, "requests", requests):
+        with pytest.raises(RuntimeError, match="refused the request"):
+            download.sync_url("http://x/file", dest)
+    requests.get.assert_not_called()
+    assert not dest.exists()
+
+
+def test_sync_dataset_builds_url_and_raw_path(data_root):
     requests = _mock_requests()
     with mock.patch.object(download, "requests", requests):
         assert download.sync_dataset(SET, "PremierDraft", "draft") == (
