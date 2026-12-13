@@ -1,5 +1,11 @@
 # Hobbit: the prerelease forecast meets real drafts
 
+This is the supporting first-pick analysis. The revised
+[follow-up paper](../paper/draftfm_followup.tex) leads with the unchanged
+model's [full-draft HOB evaluation](hob_model_protocol_20260927.md), then
+previews Reality Fracture. The results below remain the separate test of
+the exact sealed first-pick ranking.
+
 Factual working note, 2026-09-20. Results are local and have not been published.
 
 The sealed DraftFM ranking agreed with 47.34% of experienced winning players’ first picks. Limited Level-Ups’ saved review reached 54.33% on the same packs. A separate model fitted after release to HOB first picks reached 68.15% out of fold.

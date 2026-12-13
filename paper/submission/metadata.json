@@ -1,0 +1,14 @@
+{
+  "title": "DraftFM Out of Sample: The Hobbit and a Forecast for Reality Fracture",
+  "author": "Brian Ward",
+  "affiliation": "Independent Researcher",
+  "contact": "brian.ward.92@gmail.com",
+  "date": "September 27, 2026 — Working draft",
+  "abstract": "The original DraftFM paper asked whether a model trained on earlier Magic: The Gathering expansions could draft a new set from its cards alone. It ended with a sealed forecast for The Hobbit (HOB) and a commitment to evaluate it once human drafts became available. This note follows through. We evaluate the same frozen 1.6-million-parameter model on 1,833,289 HOB picks from 17Lands, carrying forward the original paper's top-1 and top-3 agreement, log loss, calibration, and analysis by draft position. Top-1 agreement is 57.34% over all picks and 54.06% when forced choices are removed. No HOB observations have entered training, checkpoint selection, or calibration. Archived creator reviews provide a separate comparison at the opening pick and later in the draft. We then put the unchanged model's next prediction on the table: a ranking for Reality Fracture (FRA), published before its Arena release. The aim is a continuing sequence of out-of-sample tests of one model. Each new set supplies both an evaluation of the last forecast and a reason to look forward to the next.",
+  "pages": 10,
+  "figures": 2,
+  "tables": 6,
+  "status": "Local review copy; manuscript not submitted by this build",
+  "original_paper": "arXiv:2608.19568",
+  "arxiv_comments": "10 pages, 2 figures, 6 tables. Follow-up to arXiv:2608.19568. Out-of-sample evaluation of the unchanged DraftFM model on The Hobbit and its published Reality Fracture forecast. Code and artifacts: https://github.com/brianward92/mtga"
+}

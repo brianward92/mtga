@@ -1,4 +1,5 @@
 \documentclass[11pt]{article}
+\pdfoutput=1
 \usepackage[T1]{fontenc}
 \usepackage{amsmath,newtxtext,newtxmath}
 \usepackage{microtype,booktabs,array,graphicx}
@@ -6,7 +7,7 @@
 \usepackage[font=small,labelfont=bf]{caption}
 \usepackage[hidelinks]{hyperref}
 \usepackage{xurl}
-\hypersetup{pdftitle={DraftFM After Release: First Picks in The Hobbit and a Preview of Reality Fracture},pdfauthor={Brian Ward}}
+\hypersetup{pdftitle={DraftFM Out of Sample: The Hobbit and a Forecast for Reality Fracture},pdfauthor={Brian Ward}}
 \setlength{\emergencystretch}{3em}
 \setlength{\textfloatsep}{14pt}
 \renewcommand{\topfraction}{0.9}
@@ -17,247 +18,260 @@
 \newcommand{\datadir}{data/followup_20260920}
 \newcommand{\code}[1]{\texttt{\detokenize{#1}}}
 
-\title{DraftFM After Release:\\First Picks in \emph{The Hobbit} and a Preview of \emph{Reality Fracture}}
+\input{\datadir/model_numbers.tex}
+
+\title{DraftFM Out of Sample:\\The Hobbit and a Forecast for Reality Fracture}
 \author{Brian Ward\\{\small Independent Researcher}}
-\date{September 25, 2026 --- Working draft}
+\date{September 27, 2026 --- Working draft}
 
 \begin{document}
 \maketitle
 \begin{abstract}
-The original DraftFM paper promised an evaluation of its prerelease
-\emph{The Hobbit} (HOB) forecast once human drafts became available. This note
-reports that evaluation. On 6,493 opening packs from experienced winning
-players, the sealed ranking agrees with 47.34\% of first picks, compared with
-54.33\% for the archived Limited Level-Ups review. DraftFM's differences from
-Nizzahon and NicolaiBolas are unresolved by paired intervals; it leads three
-other archived forecasts. Across all 41,093 shared drafts, DraftFM has the
-highest agreement among the prerelease comparators. A separate, exploratory
-model learning just 188 card values from post-release expert picks reaches
-68.15\% in five-fold held-out evaluation. The results support useful transfer
-to an unseen set while showing a substantial advantage from observing its
-drafts. We explain the scope of first-pick evaluation and how a sealed ranking
-can support actual opening-pack recommendations. We then preview the same
-frozen model's \emph{Reality Fracture} (FRA) ranking, including its conspicuous
-choice of Terminal Criticism as the highest-ranked uncommon. HOB results
-measure agreement with choices; FRA predictions remain untested.
+The original DraftFM paper asked whether a model trained on earlier
+\emph{Magic: The Gathering} expansions could draft a new set from its cards
+alone. It ended with a sealed forecast for \emph{The Hobbit} (HOB) and a
+commitment to evaluate it once human drafts became available. This note
+follows through. We evaluate the same frozen 1.6-million-parameter model on
+\HobPicks{} HOB picks from 17Lands, carrying forward the original paper's
+top-1 and top-3 agreement, log loss, calibration, and analysis by draft
+position. Top-1 agreement is \HobAllTopOne\% over all picks and
+\HobNonforcedTopOne\% when forced choices are removed. No HOB observations
+have entered training, checkpoint selection, or calibration. Archived
+creator reviews provide a separate comparison at the opening pick and
+later in the draft. We then put the unchanged model's next prediction on
+the table: a ranking for \emph{Reality Fracture} (FRA), published before its
+Arena release. The aim is a continuing sequence of out-of-sample tests of
+one model. Each new set supplies both an evaluation of the last forecast
+and a reason to look forward to the next.
 \end{abstract}
 
-\section{Following through on a prerelease forecast}
+\section{Introduction}
 
 DraftFM was built for the interval between knowing a new set's cards and
-having examples of people drafting them. The original paper describes a
-model that represents cards through public structured attributes and a fixed
-text embedding, then scores available choices using the drafted pool and
-draft context~\cite{draftfm}. Its final model was fitted on 32 previously
-observed expansions, with no HOB draft examples. The HOB card ranking was
-generated on August 9, 2026 and published under the \code{draftfm-v1.0} tag
-before the August 11 Arena release~\cite{seal}.
+having examples of people drafting them. The original paper represented
+each card as a frozen function of its public characteristics and rules
+text, then trained a single model to score the cards in a pack using the
+pool already drafted and the state of the draft~\cite{draftfm}. A new card
+enters through the same feature transformation as a familiar one. There
+are no fitted card identities, set identities, or target-set usage
+statistics to wait for.
 
-That public artifact gives this follow-up a concrete prediction to test.
-We load the original CSV and verify its digest. We do not rerun the model,
-choose a newer checkpoint, or revise the ranking using HOB results. The
-comparison therefore concerns the forecast readers could have obtained
-before release. The detailed analysis rules were written after release but
-before calculating the comparison; the forecast is prospective and the
-analysis is retrospective. This distinction matters more than calling the
-whole exercise a preregistration.
+The first paper established the model on three whole expansions withheld
+from fitting, and used those development results to select its width.
+A final model was then fitted on all 32 observed expansions. That final
+checkpoint produced the HOB ranking published under the
+\code{draftfm-v1.0} tag before HOB became playable on Arena~\cite{seal}.
+The paper ended with an obligation: when the drafts arrived, report how
+the prediction held up.
 
-The main question is modest: when a player opens a fresh pack, how often
-does the highest-ranked card coincide with the card they take? The answer
-can be compared with saved human reviews on the same packs. It cannot by
-itself identify the best possible pick, assign a causal win-rate benefit, or
-establish how well an assistant manages an entire draft.
+Those drafts are now available. The central question here is how the
+original model performs on HOB throughout the draft, under the same
+measures used to introduce it. We have not updated or retrained DraftFM.
+The model that scored HOB before release is the model evaluated here, and
+it is also the model used for the FRA preview. This makes HOB a new test
+of an existing policy and FRA its next prospective prediction.
 
-\section{A common first-pick task}
+Before HOB was released, creator reviews supplied the other available
+forecasts. Their comparison with observed choices now supplements the
+full-draft model evaluation.
 
-\subsection{Why the opening pick is a useful comparison}
+\section{The original model on new drafts}
+\label{sec:evaluation}
 
-At pack one, pick one (P1P1), the drafter has no previously selected cards.
-There is no pool color commitment, curve to repair, or accumulated synergy
-to favor one card over another. A prerelease card ranking can therefore
-make a concrete prediction without inventing a way to turn its grades into
-a full drafting policy. Restrict each ranking to the cards actually offered
-and take its highest-rated choice.
+\subsection{What remains fixed}
 
-This also fits the frozen DraftFM architecture. With the empty pool and
-skill, format, position, and set inputs fixed, each candidate receives its
-own score. The final export has no whole-set context encoder and no
-interaction among the offered candidates. Removing alternatives changes
-the softmax denominator, but does not change the relative order of two
-remaining cards. Consequently, the published set ranking suffices for this
-particular first-pick policy. It is not necessary to simulate a draft or
-rerun the neural network for every opening pack.
+The final model has 1,637,999 parameters and a 775-dimensional card
+representation. Its selected checkpoint and feature manifest are the
+ones recorded in the original release. We verify the exported model
+files against their recorded digests and use the original serving graph
+for inference. The export was checked against the training implementation
+at release; this evaluation also checks batched inference against the
+single-pick serving path. HOB supplies observed packs and pools for
+scoring, but no fitted parameters or changes to the feature vocabulary.
 
-First-pick agreement still measures behavior. Strong players can reasonably
-disagree, select for different strategies, or follow reviews they have seen.
-The saved reviews and observed players are not necessarily independent
-sources of judgment. A reviewer who predicts those choices well has passed
-this benchmark; that does not demonstrate superior game outcomes. Later
-picks would require pool-conditioned policies for a fair comparison with
-the full DraftFM model.
+Card inputs also need to preserve that lineage. We reconstruct the HOB
+features from the original sealed card tables and archived frozen text
+vectors, then require them to reproduce all 193 scores and the complete
+ordering of the published forecast before evaluating any draft. This
+check prevents a later card-data update from silently changing the test
+while the model weights remain the same.
 
-\subsection{Data, coverage, and ties}
+This is the final 32-set model, not a new comparison among the three
+widths developed in the first paper. The original BRO, FDN, and MSH
+results informed architecture selection, and those sets subsequently
+entered the final fitting corpus. They remain development evidence.
+HOB was absent from that corpus and tests the resulting frozen policy.
 
-The frozen 17Lands Premier Draft file contains 1,833,289 pick rows and
-43,650 distinct HOB opening picks, dated August 11--29~\cite{lands}. It was
-downloaded on September 19; the download date is not the end of the observed
-play period. We use the original paper's experienced-player thresholds:
-win-rate bucket at least 0.55 and games-played bucket at least 100. Of the
-43,650 drafts, 6,902 satisfy both. This is an operational player slice, not
-a claim that every selected action is expert ground truth.
+\subsection{Data and conditioning}
 
-Every predictor in a shared comparison must rate every offered non-basic
-card. Limited Level-Ups marked \emph{The Black Arrow} as sideboard-only,
-leaving it without a main-deck rank in our transcription. The shared
-comparison excludes its 2,557 packs, including 409 experienced-player packs.
-The resulting populations contain 41,093 and 6,493 drafts, respectively.
-No observed first pick was a basic land or an unknown card. Larger pairwise
-comparisons remain available in the accompanying results.
+The frozen 17Lands Premier Draft snapshot contains 1,833,289 pick rows
+from 43,650 drafts, played August 11--29 and downloaded on September
+19~\cite{lands}. The download date is not the end of the play period.
+We score each observed choice from the pack offered and the pool the
+human actually held. Predictions do not replace earlier human picks:
+this measures conditional choice prediction, not a simulated draft or
+an effect on game wins.
 
-The other archived full-set forecasts are NicolaiBolas, Nizzahon, Card Game
-Base, the Draftsim app pick order, and the Draftsim written review. The two
-Draftsim forecasts are distinct archived inputs, not two independent
-organizations. Limited Resources is present in the archive but covers only
-120 commons and uncommons. It has no fully covered opening packs and thus
-no comparable row in the main table.
+Following the original evaluation, the model receives each drafter's
+observed win-rate and games-played buckets. Results are reported for all
+players and for the experienced-player slice, defined by win-rate bucket
+at least 0.55 and games-played bucket at least 100. The latter contains
+6,902 drafts. We retain the original treatment of distinct card names as
+choices, so multiple copies of one name form one alternative. The
+193-card feature table covers every offered and drafted name, including
+the five basic lands, which remain in the full model's choice set and
+pool. All 1,833,289 rows are scored; none is excluded.
 
-Letter grades retain their ordinal ordering; numeric scores retain their
-native values. Slash grades use the first grade under the recorded analysis
-rule. For offered non-basic card names $C_d$ in draft $d$, let $T_{m,d}$ be
-the set tied for the highest rating from predictor $m$, and let $y_d$ be the
-observed pick. The per-draft agreement credit is
-\begin{equation}
- a_{m,d}=\frac{\mathbf{1}\{y_d\in T_{m,d}\}}{|T_{m,d}|}.
-\end{equation}
-This is expected agreement under uniform tie-breaking. It avoids favoring
-a source merely because its scale produces more ties. Card names, rather
-than duplicate printings of the same card, define the alternatives.
+This full-context evaluation is distinct from testing the published
+first-pick CSV. That ranking fixed the skill inputs before release and
+used an empty pool; the model evaluation uses each observed context.
+The sealed CSV is evaluated separately, without rescoring or revising it.
 
-We average credit across the identical eligible drafts for each predictor.
-Differences receive paired percentile intervals from 2,000 draft resamples,
-with seed 17. There is exactly one P1P1 row per draft. These are marginal
-95\% intervals without multiple-comparison adjustment, and draft resampling
-does not account for repeated appearances of the same player.
+\subsection{The same measures as the introduction paper}
 
-\section{HOB results: useful transfer, with a clear human lead}
+Let $n$ be the number of distinct offered candidates and let the human's
+target rank be one plus the number with a strictly greater model score.
+Top-1 agreement counts ranks of one; top-3 agreement counts ranks at
+most three. Mean log loss is $-\log p$ in nats, where $p$ is the softmax
+probability of the human's choice over the offered candidates.
+Top-label expected calibration error (ECE) compares the probability
+assigned to the model's own first choice with its observed accuracy in
+15 equal-mass bins. Lower log loss and ECE are better. No temperature
+or other calibration parameter is fitted on HOB.
 
-Table~\ref{tab:headline} reports both player populations. The
-experienced-player slice is primary because it matches the forecast's
-intended skill condition. Limited Level-Ups reaches 54.33\% agreement,
-compared with DraftFM's 47.34\%. Its 6.99-point advantage has a paired
-95\% interval of 5.54--8.38 points: approximately seven additional matching
-first picks per hundred packs under the tie-breaking convention. That is a
-meaningful lead on this task.
+Every measure is reported both over all picks and over non-forced picks,
+where $n\geq2$. A one-choice pack gives agreement and probability one
+by construction. Removing those rows makes clear how much of an
+aggregate comes from having a decision left to make.
+
+The uniform-choice reference is the mean of $1/n$ over the same rows.
+At each pack-and-pick position we also report chance-normalized agreement,
+$(a-b)/(1-b)$, where $a$ is agreement and $b$ is that reference.
+The forced endpoint is omitted when $b=1$. This carries forward the
+original paper's distinction between predicting preferences and the
+mechanical effect of packs getting smaller.
+
+For the full-model measures, uncertainty uses 1,000 draft-cluster bootstrap
+resamples at the original fixed seed. Here the source draft IDs are available, so clustering uses
+those IDs directly. Calibration intervals retain the original
+fixed-bin approximation; the point estimate uses equal-mass bins.
+Repeated drafts by one player and shared pods are not separately
+clustered. The forecast is prospective; this full-draft analysis was
+specified retrospectively, using the original paper's metric definitions.
+
+\section{Out-of-sample performance on The Hobbit}
+\label{sec:results}
+
+Table~\ref{tab:model} carries the original four measures onto HOB.
+Across all players, the frozen model agrees with \HobAllTopOne\% of
+observed picks (95\% interval 57.26--57.42); removing forced choices gives
+\HobNonforcedTopOne\% (53.97--54.14).
+The corresponding experienced-player results are \HobExpertTopOne\%
+and \HobExpertNonforcedTopOne\%. These are results on a set whose drafts
+contributed nothing to the fit. They measure the transfer that motivated
+the original paper.
 
 \begin{table}[htbp]
 \centering\small
-\input{\datadir/headline.tex}
-\caption{First-pick agreement on identical packs: 6,493 experienced-player
-drafts and 41,093 all-player drafts. The HOB-trained model uses post-release
-data with each scored draft held out; it is a separate reference, not a
-prerelease forecast. Uniform random chooses among distinct offered non-basic
-card names.}\label{tab:headline}
+\input{\datadir/model_metrics.tex}
+\caption{The original benchmark suite on HOB Premier Draft. Top-1 and
+top-3 are percentages; log loss is in nats and ECE is on a 0--1 scale.
+All picks include forced choices; non-forced picks offer at least two
+distinct names. Complete draft-cluster intervals accompany the aggregate
+data.}\label{tab:model}
 \end{table}
 
-DraftFM's results against the remaining archived forecasts are more
-competitive. The paired differences from Nizzahon and NicolaiBolas cross
-zero (Table~\ref{tab:paired}). That leaves their ordering unresolved at this
-precision; it does not establish equivalence. DraftFM leads Card Game Base
-and both Draftsim inputs under the same analysis.
+There are 130,939 forced choices. The all-pick uniform reference is
+\HobAllRandom\%, rising as each pack
+shrinks. Among non-forced choices it is \HobNonforcedRandom\%.
+These are the baselines for the aggregate rows above; the roughly 7\%
+chance rate of an opening pack is not a baseline for a whole draft.
+On non-forced choices, top-3 agreement is 87.82\% and mean log loss is
+1.210 nats. The human's pick often remains near the top of the model's
+ordering even when its first choice differs.
 
-\begin{table}[htbp]
-\centering\small
-\input{\datadir/paired.tex}
-\caption{Paired differences on experienced-player packs, in percentage
-points. Positive values favor DraftFM. Intervals condition on the recorded
-predictions, including the fitted model's held-out predictions.}
-\label{tab:paired}
-\end{table}
-
-The all-player column reverses the DraftFM--Limited Level-Ups ordering:
-50.61\% against 49.13\%. DraftFM leads all six prerelease comparators there.
-Reporting both slices reveals this difference rather than selecting the
-population that gives a preferred story. The present analysis does not
-isolate why the population changes the ordering.
+The probabilities are overconfident. Average top-label confidence on
+non-forced choices is 59.42\%, against 54.06\% agreement; ECE is 0.0537.
+The experienced-player gap is larger: 60.80\% confidence against 52.73\%
+agreement, with ECE 0.0806. The original paper found overconfidence on
+its development sets as well. HOB therefore extends both sides of the
+finding: the model transfers useful preferences, but its confidence
+should not be read as a calibrated chance of matching a human pick.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=\linewidth]{../docs/results/hob_oos_20260920/p1p1_comparison.png}
-\caption{Agreement across the two populations. The plotted percentages label
-the experienced-player slice; paired uncertainty is reported in
-Table~\ref{tab:paired}.}
-\label{fig:comparison}
+\includegraphics[width=\linewidth]{../docs/results/hob_model_20260927/model_by_position.png}
+\caption{The frozen model on non-forced HOB choices by pack and pick:
+raw agreement beside
+the uniform $1/n$ reference, and agreement after removing that chance
+component. Both panels exclude forced choices and show all players and
+the experienced-player slice, with 95\% draft-cluster intervals.}
+\label{fig:position}
 \end{figure}
 
-Coarse review grades deserve a sensitivity check. If any tied-best card
-instead counted as a full success, Limited Level-Ups would reach 62.88\%,
-while DraftFM would remain at 47.34\%. Fractional credit is the headline
-metric, but the alternative makes its interpretation explicit. We evaluate
-what the archived grades encode. We cannot recover a creator's unrecorded
-preferences among equally graded cards or their complete drafting ability.
+Figure~\ref{fig:position} also carries forward the original positional
+analysis. Among all players, agreement falls from 50.61\% at the opening
+pick to 37.88\% at the second, then rises to 85.39\% at pick thirteen.
+Chance rises from 7.14\% to 50\% over the same span. Removing that
+component leaves an opening dip followed by a recovery in all three
+packs. The point-estimate minima occur at picks two, three, and four,
+respectively, earlier than the pick-five-or-six turns in the development
+sets. The broad pattern transfers; its exact location does not.
 
-We also checked secondary outcome associations. The cached card-ratings
-response contains 188 names but only 18 cards with a non-null game-in-hand
-win rate and at least 200 observations, and only 52 with usable
-average-taken-at values and positive pick counts. DraftFM's Spearman
-correlations are $-0.232$ with game-in-hand win rate on the first subset and
-$0.518$ with negative average-taken-at on the second. Those selective samples
-cannot support a set-wide card-win-rate claim. The complete computed
-associations are retained in the supplement, including Limited Resources.
+\subsection{The sealed first pick and the archived reviews}
 
-\section{What observing HOB drafts buys}
+The published HOB ranking answers a second, more specific question:
+how often does its highest-ranked offered card match an opening pick?
+On the 6,493 experienced-player packs fully covered by all six archived
+full-set reviews, the sealed ranking reaches 47.34\%. Limited Level-Ups
+reaches 54.33\%; its paired advantage is 6.99 percentage points, with a
+95\% interval of 5.54--8.38. DraftFM's differences from Nizzahon and
+NicolaiBolas are unresolved at this precision, and it leads the remaining
+three forecasts. On all 41,093 shared packs, DraftFM reaches 50.61\%
+and leads the archived prerelease comparators.
 
-After the initial comparison, we added a simple set-specific reference.
-It learns one scalar $w_c$ for each of HOB's 188 observed non-basic cards.
-For an offered pack $C_d$, its choice probabilities are
-\begin{equation}
- p_w(c\mid C_d)=\frac{\exp(w_c)}{\sum_{j\in C_d}\exp(w_j)}.
-\end{equation}
-On training drafts $D$, it minimizes
-\begin{equation}
- \sum_{d\in D}\left[\log\sum_{j\in C_d}\exp(w_j)-w_{y_d}\right]
- +\frac{1}{2}\sum_c w_c^2.
-\end{equation}
-These are card identities learned from HOB choices. No card text,
-structured features, creator grades, game outcomes, or DraftFM warm start
-enter the fitted values. This is deliberately a small conditional-choice
-benchmark, not a new neural architecture.
+Those results concern the exact saved rankings. Review grades receive
+fractional credit for tied best cards, and every offered non-basic card
+must have a grade. Appendix~\ref{app:reviews} gives the complete first-pick
+comparison. The original paper also proposed applying these static
+policies later in the draft. We report that extension separately on
+matched choices in Table~\ref{tab:stages}; later picks use the contextual
+model, while each review keeps its original card ordering.
 
-We assign drafts to five folds using CRC32 of the draft ID modulo five.
-Each fit uses experienced-player drafts from four folds and scores only
-the other fold. All drafts in a scored fold are excluded from its fit,
-including when we report the all-player population. The fits use
-5,494--5,548 training drafts each. Fixed unit ridge regularization,
-zero initialization, and L-BFGS-B optimization were specified before
-computing this addendum's results; no hyperparameter search was performed.
-All five fits converged, in 42--45 iterations.
+\begin{table}[htbp]
+\centering\small
+\input{\datadir/creator_stages.tex}
+\caption{Agreement (\%) of contextual DraftFM and static archived reviews on
+shared, non-forced HOB choices restricted to non-basic cards. P1P1 and later picks are separate; the model uses
+observed skill and pool context. Review ties receive expected agreement
+under uniform tie-breaking. These populations and conditioning differ
+from the sealed-CSV comparison in Appendix~\ref{app:reviews}.}
+\label{tab:stages}
+\end{table}
 
-The HOB-trained ranking reaches 68.15\% on the 6,493 shared experienced-player
-packs. Its advantage is 20.81 points over DraftFM (95\% interval
-19.47--22.09), and 13.82 points over Limited Level-Ups (12.72--14.89).
-Training agreement ranges from 68.37\% to 69.27\%; those are diagnostics,
-not the headline result. The headline predictions are all held out.
+On shared non-forced later choices, contextual DraftFM reaches 53.25\%
+agreement for all players and 52.02\% for experienced players. The
+strongest static review, Limited Level-Ups, reaches 31.23\% and 33.13\%.
+The paired gaps are 22.02 points (95\% interval 21.91--22.15) and
+18.89 points (18.57--19.21). These ancillary intervals use 1,000 shared
+whole-draft resamples at seed 17, recomputing coverage and player slices
+within each draw. This supports the original paper's expectation
+that a fixed card ordering loses ground as the draft progresses.
+It tests policies induced from reviews, not how their authors would
+actually draft with those pools.
 
-The gain shows that post-release choices contain useful information missing
-from these prerelease rankings, even for a model with only 188 values.
-It does not show that 188 parameters are generally better than DraftFM's
-roughly 1.6 million. The models have different information: the fitted
-reference has seen thousands of decisions from the target set. Nor is its
-result a theoretical ceiling. More expressive approaches could perform
-differently, and matching an observed choice remains distinct from improving
-a player's results.
+A post-release reference fits one value per HOB card from held-out-fold
+training drafts and reaches 68.15\% on the shared experienced-player
+opening packs. That exploratory result shows what observing this set's
+choices can add. It is a separate model, described in
+Appendix~\ref{app:fitted}; it has not been used to update DraftFM or its
+next forecast.
 
-This addendum is exploratory: its recipe followed inspection of the first
-creator comparison. Random folds mix dates, so it estimates performance on
-other drafts from this release period rather than future deployment after
-a particular training cutoff. Its intervals condition on fitted predictions
-and omit training variance and dependence from overlapping training folds.
-These qualifications leave the large observed gap intact while defining
-what the experiment actually tests.
+\section{The next forecast: Reality Fracture}
+\label{sec:fra}
 
-\section{Reality Fracture: put another prediction on the table}
-
-The next set offers a chance to repeat the exercise. Wizards lists FRA's
+HOB gives us one completed test. Reality Fracture gives us the next one,
+with the same model and no intervening training. Wizards lists FRA's
 Arena release as September 29, with tabletop prerelease beginning September
 25~\cite{fra}. Using the same frozen checkpoint and feature manifest, we
 scored a September 19 card snapshot on September 20. The forecast
@@ -270,10 +284,9 @@ collector number to select the canonical printing's features.
 Table~\ref{tab:fra} gives the top ten. Six are planeswalkers, headed by
 Garruk, Veiled Butcher; the first five appear in
 Figure~\ref{fig:fra-cards}. Chandra, Torch of Defiance is a main-set reprint in
-the snapshot (FRA 244), rather than a stray Special Guest. These names make
-for a lively preview: there is plenty at the top that looks capable of
-dominating a game. That is a qualitative impression, not a measured forecast
-of format speed or bomb density. Our letter grades allocate fixed percentile
+the snapshot (FRA 244), rather than a stray Special Guest. In my opinion, these look like cards
+that can dominate a game, and I am looking forward to seeing how the list
+holds up once Arena drafting begins. Our letter grades allocate fixed percentile
 bands, so the number of A's cannot demonstrate that FRA has more bombs than
 another expansion.
 
@@ -285,18 +298,18 @@ bands; the underlying raw scores determine the order. The untested forecast
 was published on September 25, after prerelease began.}\label{tab:fra}
 \end{table}
 
-\subsection{A bold ``mythic uncommon'' pick}
+\subsection{The uncommon worth coming back to}
 
-The more entertaining prediction is the uncommon ranking. Among all 109
+The uncommon ranking gives us a more pointed prediction to check. Among all 109
 FRA uncommons, DraftFM puts \emph{Terminal Criticism} first
 (Table~\ref{tab:uncommons}; Figure~\ref{fig:fra-cards}). It is a two-mana
 black instant whose removal is restricted to blue or red creatures and
 planeswalkers, with one life
 gained~\cite{terminal}. That is a conspicuously narrow card to nominate as
 the set's ``mythic uncommon.'' The phrase here names the highest-ranked
-uncommon in the forecast, not a new rarity or a claim about measured wins.
+uncommon in the forecast, without implying measured wins.
 
-There is a fun connection: six of the model's own top ten cards are blue or
+There is an interesting connection: six of the model's own top ten cards are blue or
 red creatures or planeswalkers that the spell can target. This observation
 was made after inspecting the ranking. It is not evidence that the network
 recognized those specific threats and promoted their answer. The frozen
@@ -348,115 +361,166 @@ pick into something more conventional. Raw scores are logits, not card win
 rates, and gaps between ranks do not supply uncertainty intervals. One
 feature limitation is also recorded: the frozen structured keyword
 vocabulary does not include Replicate, although card text still enters
-through the fixed text encoder. The model and feature manifest have not
-been retrained on FRA. The exact CSV and a first-pick evaluation recipe were
+through the fixed text encoder. Neither the model weights nor the feature manifest has changed since
+the original final fit. HOB results have not been used to adjust the FRA
+ranking. The exact CSV and a first-pick evaluation recipe were
 published on September 25 at
 \url{https://github.com/brianward92/draftfm/releases/tag/fra-p1p1-2026-09-25}.
 This is a public timestamp before Arena's September 29 release, but after
 prerelease play began. It cannot serve as a pre-prerelease seal.
 
-\section{From a forecast to a first-pick recommendation}
+\section{One model, successive out-of-sample tests}
 
+The first paper introduced a model and ended with a prediction. This
+note returns to that prediction with human drafts in hand, reports the
+original evaluation measures on HOB, and ends with another prediction
+from the same weights. That sequence is the point of these follow-ups.
+A useful day-zero model should earn its case across releases, including
+sets where its preferences fail.
 
-The evaluated policy can be served as a simple lookup. A player supplies
-an opening pack, through card-name entry or resolved Arena card IDs. Match
-all offered non-basic cards to the frozen forecast, sort them by raw score,
-and present the leading choice with two or three alternatives. Show the
-forecast date and make incomplete card coverage visible. If an offered
-card has no score, a complete-pack recommendation is unavailable; silently
-dropping it would change the choice problem.
+For FRA, the immediate commitment is to preserve the published ranking
+and then run the same full-context evaluation when the 17Lands data
+arrive: both player populations, all and non-forced choices, the four
+metrics, and the positional comparisons. The first-pick forecast has its
+own published evaluation recipe. Any additional comparator or exploratory
+analysis will be identified by when it was specified.
 
-This workflow needs no new training and no runtime neural inference.
-Using the archived CSV also preserves the exact rounded scores used in
-the HOB comparison. It is a practical first release for a manual pack tool
-and a reference mode for an overlay. Later picks need the drafted pool and
-the full contextual scorer; a static first-pick list does not provide that
-context.
+The recurring work can be automated. Freeze the observed dataset,
+verify the model and feature digests, cache its predictions, and generate
+the same tables for each release. Pair those results with the next
+set's timestamped forecast. Creator reviews are a useful additional
+comparison where archived coverage permits, but the model evaluation
+should proceed whether or not those reviews are available.
 
-For presentation, rank and alternatives are sufficient. A normalized
-softmax over offered raw scores can describe the model's distribution of
-choices, but the present evaluation does not establish calibration of those
-probabilities on an unseen set. A high percentage should not be labeled
-the probability that a pick is correct, or that it will win. Rules text can
-explain what a card does; it cannot by itself explain the neural network's
-reasoning. A close score gap is useful to display as a close comparison,
-without inventing statistical confidence.
-
-For an application integrating these forecasts, a small versioned data
-package is enough: card identities, raw scores, ranks, display grades, and
-the forecast manifest. A reference pack-ranking function can verify that
-its ordering matches the reported policy. The HOB evaluation and FRA preview
-then provide both evidence for that policy and a concrete set of predictions
-to display. Integration should preserve the scored card universe and
-conditioning settings when recomputing scores; using the same weights alone
-does not establish parity with an archived forecast.
-
-\section{The next experiment}
-
-Two follow-ups are especially concrete. First, preserve the published FRA
-ranking and coverage rules, then freeze creator snapshots and the primary
-experienced-player P1P1 metric before Arena outcomes arrive. Retain the all-player view and report missing
-coverage. Preserve Terminal Criticism as the original uncommon nomination;
-any later diagnosis should explain that prediction rather than replace it.
-
-Second, measure how much set-specific data is needed to improve a frozen
-ranking. Compare the zero-data forecast, the identity-only choice model,
-and a model learning corrections to the frozen scores at fixed training
-sizes, for example 500, 1,000, and 5,000 expert drafts. Use a chronological
-held-out period and repeat across sets, with model selection confined to
-training data. That would test whether transfer reduces the data needed
-after release. It is a stronger basis for a broader study than the single
-HOB fitted-model result alone. These are proposed experiments, not results
-of this note.
-
-The present contribution is the completed forecast check: a fixed
-prerelease model was competitive with several saved reviews, a strong
-human review did better on experienced players, and target-set observations
-improved agreement substantially. The next forecast makes those limits
-testable again, with a few card predictions worth arguing about along
-the way.
+If DraftFM is eventually retrained, that will begin a new model version
+with its own provenance and forecasts. Until then, the evidence should
+accumulate around this one. I am particularly interested in returning
+to Terminal Criticism: a narrow removal spell at the top of the uncommon
+list is a clear prediction to get right or wrong. We will have the
+original ranking ready when the drafts arrive.
 
 \appendix
+\section{Archived first-pick comparisons}
+\label{app:reviews}
+
+Every predictor must rate every offered non-basic card in a shared
+comparison. Limited Level-Ups marked \emph{The Black Arrow} as
+sideboard-only, leaving it without a main-deck rank. Removing its
+2,557 opening packs, including 409 experienced-player packs, leaves
+41,093 and 6,493 shared drafts. Limited Resources covers only 120
+commons and uncommons and has no fully covered opening packs. We do
+not remove ungraded rare choices to manufacture a comparable row.
+Larger pairwise populations are retained with the aggregate results.
+
+\begin{table}[htbp]
+\centering\small
+\input{\datadir/headline.tex}
+\caption{Agreement (\%) of the exact sealed HOB ranking and archived
+reviews on shared opening packs. The HOB-trained row is a post-release
+out-of-fold reference. Uniform random chooses among distinct offered
+non-basic names.}\label{tab:headline}
+\end{table}
+
+Letter grades retain their ordinal ordering, numeric forecasts their
+native values, and slash grades the first grade under the recorded
+analysis rule. A forecast with $k$ tied best cards receives $1/k$ credit
+when the human takes one of them. If every tied-best card instead
+counted as a full success, Limited Level-Ups would reach 62.88\% and
+DraftFM would remain at 47.34\%. Fractional credit evaluates the
+information in the archived grades, without recovering preferences a
+reviewer may have had within a grade.
+
+\begin{table}[htbp]
+\centering\small
+\input{\datadir/paired.tex}
+\caption{Paired differences on the shared experienced-player opening
+packs, in percentage points. Positive values favor the sealed DraftFM
+ranking. Intervals use 2,000 paired draft resamples, seed 17.}
+\label{tab:paired}
+\end{table}
+
+These marginal 95\% intervals have no multiple-comparison adjustment.
+The intervals for Nizzahon and NicolaiBolas crossing zero do not establish
+equivalence. The two Draftsim inputs are separate archived forecasts,
+not independent organizations. Reviews and observed players may also
+influence one another; pick agreement alone establishes neither an
+optimal policy nor improved game outcomes.
+
+Secondary card-outcome associations remain in the supplement. The cached
+ratings contain usable game-in-hand win rates with at least 200
+observations for only 18 cards, and usable average-taken-at values for
+52. Those selective subsets do not support a set-wide card-win-rate
+conclusion.
+
+\section{A separate post-release reference}
+\label{app:fitted}
+
+The HOB-specific choice model learns one scalar $w_c$ for each of 188
+non-basic cards. On training drafts $D$, it minimizes
+\begin{equation}
+ \sum_{d\in D}\left[\log\sum_{j\in C_d}\exp(w_j)-w_{y_d}\right]
+ +\frac{1}{2}\sum_c w_c^2,
+\end{equation}
+where $C_d$ is the offered pack and $y_d$ the selected card. No card
+features, review grades, game outcomes, or DraftFM weights enter this fit.
+Drafts are assigned to five folds by CRC32 of draft ID modulo five.
+Each fit trains on experienced-player drafts in four folds and scores
+only the fifth. Every reported prediction therefore excludes its own
+draft from fitting, including the all-player evaluation.
+
+Each fit used 5,494--5,548 training drafts. The fixed unit ridge penalty,
+zero initialization, and L-BFGS-B optimization were specified before
+computing this reference's results; all five fits converged in 42--45
+iterations. No hyperparameter search was performed. Its 68.15\% agreement
+on shared experienced-player packs is 20.81 points above the sealed
+ranking (95\% interval 19.47--22.09).
+
+The recipe followed inspection of the initial creator comparison, so
+this is an exploratory reference. Random folds mix dates, and the
+intervals condition on the fitted predictions without including training
+variance. The model has target-set information unavailable to the
+original forecast; it is neither a new DraftFM checkpoint nor a
+performance ceiling.
+
 \section{Artifacts and reproduction}
 
-The accompanying repository contains the analysis protocols, aggregate
-tables, paired intervals, input hashes, and figure. The HOB forecast CSV
-has SHA-256
+The repository includes the full-draft HOB evaluation protocol, aggregate
+metrics and intervals, position-level results, and input and model hashes
+under \path{docs/results/hob_model_20260927/}. Private prediction caches
+retain the exact draft IDs used for clustering. The evaluation uses the
+original final checkpoint identified by SHA-256
 \begin{quote}\footnotesize
-\url{a16c34767aa382e7703f480207f8480484e29ad22bbab2142aa2195e9b9a94a9}.
+\url{9442f1deb45bbe697270b016b73676fc38c31597756014728e3daa729afc7fc5}.
 \end{quote}
-The FRA candidate CSV has SHA-256
+The sealed HOB forecast and published FRA forecast have digests
 \begin{quote}\footnotesize
-\url{116fc528acd83843e283daa73492fa01041f167daebe92103d9f9a52617a348e}.
+HOB: \url{a16c34767aa382e7703f480207f8480484e29ad22bbab2142aa2195e9b9a94a9}\\
+FRA: \url{116fc528acd83843e283daa73492fa01041f167daebe92103d9f9a52617a348e}.
 \end{quote}
-HOB's raw snapshot and creator input hashes are recorded in
-\path{docs/results/hob_oos_20260920/forecast_summary.json}; fitted-model
-details are in the adjacent \code{fitted_summary.json}. The full local
-analysis note, \path{docs/hob_out_of_sample_20260920.md}, provides executable
-reproduction commands. The raw draft file is the frozen source of record;
-later downloads need not be identical.
+The full FRA ranking and uncommon list accompany the note. The recorded
+FRA manifest describes the September 20 local candidate; the linked
+September 25 release supplies its subsequent public timestamp.
 
-Independent checks reproduced all 43,650 forecast evaluations and all
-held-out fitted predictions from saved weights, and verified fold
-exclusions. The analysis tests cover tie handling, whole-pack coverage,
-shared populations, name aliases, duplicate drafts, forecast hash checking,
-the fitted objective's gradient, and training-fold exclusion. The paper
-tables are generated from the saved aggregates, with source digests recorded
-beside them; building the PDF does not refit a model.
+The earlier first-pick analysis and fitted-reference commands are in
+\path{docs/hob_out_of_sample_20260920.md}, with aggregate results under
+\path{docs/results/hob_oos_20260920/}. Those analysis protocols were
+written after HOB release; the model forecast was prospective. Archived
+creator timestamps retain the qualifications reported in the original
+paper, including retrieval-only evidence for NicolaiBolas and an asset
+header for the Draftsim app. We publish aggregate comparisons rather
+than the creators' complete grade tables.
 
-Creator grades are the archived pre-Arena transcriptions described in the
-original paper. Some timestamp evidence is weaker than a verified original
-publication date: Draftsim's app date comes from an asset header, and
-NicolaiBolas's record establishes retrieval. This supplement reports
-aggregate comparisons and does not reproduce the creators' complete grade
-tables. The included FRA grades are DraftFM's own outputs. Data attribution:
+Tables and submission files are built from saved results with their
+input digests. Rendering the note neither fits a model nor changes a
+forecast. The recurring-note template records the same model-to-results-
+to-next-forecast structure for subsequent sets. Data attribution:
 17Lands.com, CC BY 4.0; card identities and text from Scryfall.
 
 \begin{thebibliography}{9}
 \bibitem{draftfm} Brian Ward. \emph{DraftFM: A Foundation Model for Day-Zero
-Drafting in Magic: The Gathering}. August 10, 2026.
-Original manuscript: \code{paper/draftfm.tex} in
-\url{https://github.com/brianward92/draftfm}.
+Drafting in Magic: The Gathering}. 2026.
+\href{https://arxiv.org/abs/2608.19568}{arXiv:2608.19568}.
+Code and artifacts: \url{https://github.com/brianward92/mtga}.
 
 \bibitem{seal} Brian Ward. \emph{DraftFM v1.0 sealed HOB forecast}.
 August 9, 2026. \url{https://github.com/brianward92/draftfm/tree/draftfm-v1.0}.

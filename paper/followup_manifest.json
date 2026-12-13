@@ -1,0 +1,41 @@
+{
+  "source": "draftfm_followup.tex",
+  "author": "Brian Ward",
+  "affiliation": "Independent Researcher",
+  "contact": "brian.ward.92@gmail.com",
+  "original_paper": "arXiv:2608.19568",
+  "model_version": "v20260809_final_d256",
+  "model_changed": false,
+  "checkpoint_sha256": "9442f1deb45bbe697270b016b73676fc38c31597756014728e3daa729afc7fc5",
+  "feature_manifest_content_hash": "793b9db78f8049f6e3f28fdba0c9f73ab36251c78c3da212fc00e97c9d3a100f",
+  "evaluated_set": "HOB",
+  "evaluation_protocol": "../docs/hob_model_protocol_20260927.md",
+  "evaluation_results": "../docs/results/hob_model_20260927",
+  "drafts_sha256": "e4388244f7b0678f45b6c665126e54d9ec3e2c465d11be5b20a8faefd3e4015f",
+  "observed_play_dates": ["2026-08-11", "2026-08-29"],
+  "drafts_retrieved_at_utc": "2026-09-19T22:56:02.268256+00:00",
+  "next_set": "FRA",
+  "next_forecast_release": "https://github.com/brianward92/draftfm/releases/tag/fra-p1p1-2026-09-25",
+  "next_forecast_sha256": "116fc528acd83843e283daa73492fa01041f167daebe92103d9f9a52617a348e",
+  "data_directory": "data/followup_20260920",
+  "tables": [
+    "model_numbers.tex",
+    "model_metrics.tex",
+    "creator_stages.tex",
+    "headline.tex",
+    "paired.tex",
+    "fra_top10.tex",
+    "fra_uncommons10.tex"
+  ],
+  "figures": {
+    "../docs/results/hob_model_20260927/model_by_position.png": "figs/hob_by_position.png"
+  },
+  "card_images": [
+    "figs/cards/fra/garruk_veiled_butcher.jpg",
+    "figs/cards/fra/ajani_unrelenting.jpg",
+    "figs/cards/fra/garruk_curse_breaker.jpg",
+    "figs/cards/fra/ajani_resolute.jpg",
+    "figs/cards/fra/sphinx_of_false_conclusions.jpg",
+    "figs/cards/fra/terminal_criticism.jpg"
+  ]
+}

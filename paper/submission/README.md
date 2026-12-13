@@ -1,43 +1,42 @@
 # DraftFM follow-up submission handoff
 
-Status on 2026-09-25: local, unpublished. The PDF and arXiv source archive in
-this directory are review copies. Re-run `python3 scripts/package_followup_submission.py`
-from the repository root after any manuscript change; it rebuilds the PDF and
-regenerates both files and `sha256.json`.
+Local review copy; manuscript not submitted by this build. These files reflect the manuscript dated
+**September 27, 2026 — Working draft**. The FRA forecast already has its separate
+[September 25 public release](https://github.com/brianward92/draftfm/releases/tag/fra-p1p1-2026-09-25).
 
-## Target dates (America/New_York)
+Regenerate this handoff, its metadata, all tables, the PDF, and the portable
+source archive after any manuscript change:
 
-- Sunday 2026-09-27 morning: submit the reviewed PDF to SSRN.
-- Monday 2026-09-28 evening: hard deadline for the note to be out, allowing
-  for SSRN processing and a direct public fallback if necessary.
-- Monday 2026-09-28 or later: arXiv submission is a soft target. Its public
-  announcement date depends on its submission schedule and moderation.
+```bash
+python3 scripts/package_followup_submission.py
+```
 
 ## Submission metadata
 
-- Title: DraftFM After Release: First Picks in The Hobbit and a Preview of Reality Fracture
+- Title: DraftFM Out of Sample: The Hobbit and a Forecast for Reality Fracture
 - Author: Brian Ward
 - Affiliation: Independent Researcher
 - Contact: brian.ward.92@gmail.com
-- Date written: 2026-09-25 (update if the manuscript changes)
-- Suggested keywords: machine learning; draft recommendation; prerelease forecasting; Magic: The Gathering; out-of-sample evaluation
-- arXiv category proposal: cs.LG primary, cs.AI cross-list, matching the original paper. Confirm in the submission form.
-- arXiv comments proposal: `9 pages, 2 figures, 4 tables. Follow-up to arXiv:2608.19568. Evaluates the sealed The Hobbit first-pick forecast and presents the published Reality Fracture forecast. Code and artifacts: https://github.com/brianward92/mtga`
+- Original paper: arXiv:2608.19568
+- Keywords: machine learning; draft recommendation; prerelease forecasting; Magic: The Gathering; out-of-sample evaluation
+- Suggested arXiv categories: cs.LG primary, cs.AI cross-list, as in the original paper.
+- arXiv comments: `10 pages, 2 figures, 6 tables. Follow-up to arXiv:2608.19568. Out-of-sample evaluation of the unchanged DraftFM model on The Hobbit and its published Reality Fracture forecast. Code and artifacts: https://github.com/brianward92/mtga`
 
-Abstract, copied from the current manuscript:
+Abstract generated from the current manuscript:
 
-> The original DraftFM paper promised an evaluation of its prerelease The Hobbit (HOB) forecast once human drafts became available. This note reports that evaluation. On 6,493 opening packs from experienced winning players, the sealed ranking agrees with 47.34% of first picks, compared with 54.33% for the archived Limited Level-Ups review. DraftFM's differences from Nizzahon and NicolaiBolas are unresolved by paired intervals; it leads three other archived forecasts. Across all 41,093 shared drafts, DraftFM has the highest agreement among the prerelease comparators. A separate, exploratory model learning just 188 card values from post-release expert picks reaches 68.15% in five-fold held-out evaluation. The results support useful transfer to an unseen set while showing a substantial advantage from observing its drafts. We explain the scope of first-pick evaluation and how a sealed ranking can support actual opening-pack recommendations. We then preview the same frozen model's Reality Fracture (FRA) ranking, including its conspicuous choice of Terminal Criticism as the highest-ranked uncommon. HOB results measure agreement with choices; FRA predictions remain untested.
+> The original DraftFM paper asked whether a model trained on earlier Magic: The Gathering expansions could draft a new set from its cards alone. It ended with a sealed forecast for The Hobbit (HOB) and a commitment to evaluate it once human drafts became available. This note follows through. We evaluate the same frozen 1.6-million-parameter model on 1,833,289 HOB picks from 17Lands, carrying forward the original paper's top-1 and top-3 agreement, log loss, calibration, and analysis by draft position. Top-1 agreement is 57.34% over all picks and 54.06% when forced choices are removed. No HOB observations have entered training, checkpoint selection, or calibration. Archived creator reviews provide a separate comparison at the opening pick and later in the draft. We then put the unchanged model's next prediction on the table: a ranking for Reality Fracture (FRA), published before its Arena release. The aim is a continuing sequence of out-of-sample tests of one model. Each new set supplies both an evaluation of the last forecast and a reason to look forward to the next.
 
-## Files and checks
+## Files
 
-- `draftfm_followup_ssrn.pdf`: nine-page PDF for SSRN.
-- `draftfm_followup_arxiv_source.tar.gz`: self-contained LaTeX, four generated
-  tables, the HOB result figure, and six FRA card images. It excludes build
-  debris, local data caches, and unrelated repository files.
-- `sha256.json`: hashes for each source file and both submission files.
+- `draftfm_followup_ssrn.pdf`: 10-page review PDF.
+- `draftfm_followup_arxiv_source.tar.gz`: portable LaTeX source, generated
+  tables, figures, forecast CSVs, and provenance manifests.
+- `metadata.json`: title, abstract, date, and counts generated from this manuscript.
+- `sha256.json`: source and submission-file hashes.
+- `verification.json`: independent source-archive compilation and PDF-text check.
 
-The arXiv archive was extracted and compiled independently to a nine-page PDF
-on 2026-09-25. Inspect the PDF generated by arXiv before finalizing its form.
-The six FRA card images are attributed in the paper and remain copyright
-Wizards of the Coast. Review the license selections in both submission forms
-with that third-party material in mind.
+The source dependency list is in `../followup_manifest.json`. Building the
+package consumes saved evaluation aggregates; it does not score, train, or
+publish a model. Inspect the submission service's rendered PDF before
+finalizing a submission. The six card images retain their Wizards of the
+Coast attribution and source records in the archive.
