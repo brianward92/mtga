@@ -334,14 +334,16 @@ def test_build_writes_assets_cards_index(world):
     assert index["model_manifest_hash"] == world["manifest"]["content_hash"]
     assert index["scryfall_updated_at"] == "2026-08-15"
     entry = index["sets"][SET]
-    assert set(index) == {
+    assert list(index) == [
+        "built_at",
         "model_id",
         "model_manifest_hash",
         "scryfall_updated_at",
-        "built_at",
         "sets",
-    }
-    assert tuple(entry) == bab.PUBLIC_SET_KEYS
+    ]
+    assert tuple(entry) == bab.PUBLIC_SET_KEYS == tuple(sorted(bab.PUBLIC_SET_KEYS))
+    assert entry["scryfall_updated_at"] == "2026-08-15"
+    assert index["built_at"] == entry["built_at"]
     assert entry["picks_per_pack"] == 14
     assert entry["cards"] == len(ALL_NAMES)
     assert entry["grp_ids"] == sum(len(v) for v in grp.values())
@@ -392,16 +394,19 @@ def test_idempotent_and_index_merges_other_sets(world):
     assert {k: v for k, v in second.items() if k != "built_at"} == {
         k: v for k, v in json.loads(first).items() if k != "built_at"
     }
-    assert index["sets"]["ZZZ"] == other
+    # ZZZ predates per-set stamps and has no cards.json: it inherits the
+    # index's previous top-level stamp.
+    assert index["sets"]["ZZZ"] == dict(other, scryfall_updated_at="2026-08-15")
     assert list(index["sets"]) == [SET, "ZZZ"]
     assert stale == ["OLD"]
+    assert index["built_at"] == index["sets"][SET]["built_at"]  # "x" is no date
 
 
 def test_incompatible_index_entries_and_failed_requested_set_are_dropped(world):
     _build(world, [SET])
     index_path = world["out"] / "index.json"
     payload = json.loads(index_path.read_text())
-    payload["scryfall_updated_at"] = "2026-08-14"
+    payload["model_manifest_hash"] = "deadbeef"
     payload["sets"]["OLD"] = dict(payload["sets"][SET])
     index_path.write_text(json.dumps(payload))
 
@@ -410,6 +415,270 @@ def test_incompatible_index_entries_and_failed_requested_set_are_dropped(world):
     assert set(entries) == {NEW_SET}
     assert set(index["sets"]) == {NEW_SET}
     assert stale == ["OLD", SET]
+
+
+def _newer_snapshot(world, date="2026-11-25", stamp="2026-11-25T22:06:35.065+00:00"):
+    path = write_snapshot(bab.scryfall_dir() / f"default_cards-{date}.jsonl.gz")
+    return bab.Snapshot(path, stamp)
+
+
+def test_one_set_from_a_newer_snapshot_keeps_the_other_sets_and_stamps(world):
+    _build(world, [SET, NEW_SET])
+    index_path = world["out"] / "index.json"
+    before = json.loads(index_path.read_text())
+    kept_files = {
+        name: (world["out"] / SET / name).read_bytes()
+        for name in ("assets.npz", "cards.json")
+    }
+    overlay = {HOB_CARD: [900], "Locked Room": [901]}
+
+    entries, failures, index, stale = bab.build(
+        ["HOB"],
+        world["out"],
+        _newer_snapshot(world),
+        world["model_dir"],
+        arena_ids=overlay,
+    )
+    assert failures == {} and stale == [] and set(entries) == {"HOB"}
+    assert list(index["sets"]) == ["HOB", NEW_SET, SET]
+    assert index["sets"][SET] == before["sets"][SET]
+    assert index["sets"][NEW_SET] == before["sets"][NEW_SET]
+    assert index["sets"][SET]["scryfall_updated_at"] == "2026-08-15"
+    assert index["sets"]["HOB"]["scryfall_updated_at"] == (
+        "2026-11-25T22:06:35.065+00:00"
+    )
+    # Top level: the newest per-set stamps.
+    assert index["scryfall_updated_at"] == "2026-11-25T22:06:35.065+00:00"
+    assert index["built_at"] == index["sets"]["HOB"]["built_at"]
+    assert json.loads(index_path.read_text()) == index
+    for name, data in kept_files.items():
+        assert (world["out"] / SET / name).read_bytes() == data
+
+    # Refreshing an older set afterwards leaves the newer set and the
+    # top-level stamp alone.
+    _, _, again, stale = _build(world, [NEW_SET])
+    assert stale == [] and list(again["sets"]) == ["HOB", NEW_SET, SET]
+    assert again["sets"]["HOB"] == index["sets"]["HOB"]
+    assert again["sets"][NEW_SET]["scryfall_updated_at"] == "2026-08-15"
+    assert again["scryfall_updated_at"] == "2026-11-25T22:06:35.065+00:00"
+
+
+def _distinct_build_times(monkeypatch):
+    """Give every `_now()` call its own second, so built_at stamps differ."""
+    stamps = (f"2026-12-01T00:00:{second:02d}" for second in range(60))
+    monkeypatch.setattr(bab, "_now", lambda: next(stamps))
+
+
+def test_rebuilding_a_set_from_a_newer_snapshot_updates_its_stamp(world, monkeypatch):
+    _distinct_build_times(monkeypatch)
+    _build(world, [SET, NEW_SET])
+    index_path = world["out"] / "index.json"
+    before = json.loads(index_path.read_text())
+    assert before["sets"][SET]["scryfall_updated_at"] == "2026-08-15"
+    assert before["scryfall_updated_at"] == "2026-08-15"
+
+    newer = "2026-11-25T22:06:35.065+00:00"
+    entries, failures, index, stale = bab.build(
+        [SET], world["out"], _newer_snapshot(world, stamp=newer), world["model_dir"]
+    )
+    assert failures == {} and stale == [] and set(entries) == {SET}
+    assert list(index["sets"]) == [NEW_SET, SET]
+    # The rebuilt set carries the snapshot it was rebuilt from, in the index
+    # and in its own cards.json; the other set is untouched.
+    assert index["sets"][SET]["scryfall_updated_at"] == newer
+    assert index["sets"][SET]["built_at"] > before["sets"][SET]["built_at"]
+    cards = json.loads((world["out"] / SET / "cards.json").read_text())
+    assert cards["scryfall_updated_at"] == newer
+    assert cards["built_at"] == index["sets"][SET]["built_at"]
+    assert index["sets"][NEW_SET] == before["sets"][NEW_SET]
+    assert index["scryfall_updated_at"] == newer
+    assert index["built_at"] == index["sets"][SET]["built_at"]
+    assert json.loads(index_path.read_text()) == index
+
+
+def test_all_requested_failed_recomputes_top_level_stamps_and_stays_sorted(
+    world, monkeypatch
+):
+    _distinct_build_times(monkeypatch)
+    _build(world, [SET])
+    overlay = {HOB_CARD: [900], "Locked Room": [901]}
+    newer = _newer_snapshot(world)
+    bab.build(["HOB"], world["out"], newer, world["model_dir"], arena_ids=overlay)
+    index_path = world["out"] / "index.json"
+    before = json.loads(index_path.read_text())
+    assert before["scryfall_updated_at"] == "2026-11-25T22:06:35.065+00:00"
+    assert before["built_at"] == before["sets"]["HOB"]["built_at"]
+    assert before["built_at"] != before["sets"][SET]["built_at"]
+
+    # Without the overlay HOB fails, and it is the only requested set.
+    entries, failures, _, stale = bab.build(
+        ["HOB"], world["out"], newer, world["model_dir"]
+    )
+    assert entries == {} and set(failures) == {"HOB"} and stale == []
+    raw = index_path.read_text()
+    after = json.loads(raw)
+    assert after["sets"] == {SET: before["sets"][SET]}
+    # The removed set's snapshot and build time no longer label the index.
+    assert after["scryfall_updated_at"] == "2026-08-15"
+    assert after["built_at"] == before["sets"][SET]["built_at"]
+    assert after["model_id"] == before["model_id"]
+    assert after["model_manifest_hash"] == before["model_manifest_hash"]
+    assert raw == json.dumps(
+        after, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+    )
+    # The same entries always produce the same file: update_index agrees.
+    meta = {"model_id": after["model_id"]}
+    bab.update_index(world["out"], {}, meta, world["manifest"])
+    assert index_path.read_text() == raw
+
+
+def test_dropping_a_failed_set_keeps_a_legacy_index_stamp(tmp_path):
+    entry = {"built_at": "2026-08-15T21:33:20", "cards": 1}
+    stamped = dict(entry, scryfall_updated_at="2026-08-15")
+    top = {"scryfall_updated_at": "2026-08-16", "built_at": "2026-09-25T20:40:27"}
+    index_path = tmp_path / "index.json"
+
+    # AAA has no stamp of its own: update_index gives it the top-level one,
+    # so the top level must survive the removal of BBB.
+    index_path.write_text(json.dumps(dict(top, sets={"BBB": stamped, "AAA": entry})))
+    assert bab.drop_failed_index_entries(tmp_path, {"BBB": "boom"}) == ["BBB"]
+    assert json.loads(index_path.read_text()) == dict(top, sets={"AAA": entry})
+    assert index_path.read_text().startswith('{"built_at":')  # sorted keys
+
+    # A failed set that is not in the index leaves the file's bytes alone.
+    original = index_path.read_bytes()
+    assert bab.drop_failed_index_entries(tmp_path, {"ZZZ": "boom"}) == []
+    assert index_path.read_bytes() == original
+
+
+def test_manifest_mismatch_is_still_stale_whatever_the_snapshot(world):
+    _build(world, [SET])
+    index_path = world["out"] / "index.json"
+    payload = json.loads(index_path.read_text())
+    good = payload["sets"][SET]
+    payload["sets"]["OLD"] = dict(good, manifest_hash="deadbeef")
+    payload["sets"]["BROKEN"] = {"picks_per_pack": 14}
+    payload["sets"]["ZZZ"] = dict(good, scryfall_updated_at="2026-08-01")
+    index_path.write_text(json.dumps(payload))
+
+    _, _, index, stale = bab.build(
+        [NEW_SET], world["out"], _newer_snapshot(world), world["model_dir"]
+    )
+    assert stale == ["BROKEN", "OLD"]
+    assert list(index["sets"]) == [NEW_SET, SET, "ZZZ"]
+    assert index["sets"]["ZZZ"] == payload["sets"]["ZZZ"]
+
+    # An index written for another model manifest keeps nothing.
+    payload = json.loads(index_path.read_text())
+    payload["model_manifest_hash"] = "deadbeef"
+    index_path.write_text(json.dumps(payload))
+    _, _, index, stale = _build(world, [NEW_SET])
+    assert stale == [SET, "ZZZ"]
+    assert list(index["sets"]) == [NEW_SET]
+
+
+def test_legacy_index_without_per_set_stamps_is_upgraded(world):
+    out = world["out"]
+    manifest_hash = world["manifest"]["content_hash"]
+    legacy = {  # key order as the hand-merged entry had it
+        "picks_per_pack": 14,
+        "manifest_hash": manifest_hash,
+        "cards": 2,
+        "grp_ids": 3,
+        "text_missing": 0,
+        "built_at": "2026-08-15T21:33:20",
+    }
+    for code, stamp in (("AAA", "2026-11-25T22:06:35.065+00:00"), ("BBB", None)):
+        (out / code).mkdir(parents=True)
+        cards = {"set": code, "built_at": "x", "cards": {}}
+        if stamp:
+            cards["scryfall_updated_at"] = stamp
+        (out / code / "cards.json").write_text(json.dumps(cards))
+    (out / "CCC").mkdir()
+    (out / "CCC" / "cards.json").write_text("{not json")
+    stamped = dict(legacy, scryfall_updated_at="2026-09-25T21:05:40.773+00:00")
+    index_path = out / "index.json"
+    index_path.write_text(
+        json.dumps(
+            {
+                "built_at": "2026-09-25T20:40:27",
+                "model_id": "_foundation/v1",
+                "model_manifest_hash": manifest_hash,
+                "scryfall_updated_at": "2026-08-16T21:05:33.870+00:00",
+                "sets": {
+                    "DDD": stamped,
+                    "CCC": legacy,
+                    "BBB": legacy,
+                    "AAA": dict(legacy, built_at="2026-11-25T20:36:08"),
+                },
+            }
+        )
+    )
+
+    meta = {"model_id": "_foundation/v1"}
+    index, stale = bab.update_index(out, {}, meta, world["manifest"])
+    assert stale == []
+    assert list(index["sets"]) == ["AAA", "BBB", "CCC", "DDD"]
+    # cards.json's own stamp wins; otherwise the previous top-level stamp.
+    assert index["sets"]["AAA"] == dict(
+        legacy,
+        built_at="2026-11-25T20:36:08",
+        scryfall_updated_at="2026-11-25T22:06:35.065+00:00",
+    )
+    inherited = dict(legacy, scryfall_updated_at="2026-08-16T21:05:33.870+00:00")
+    assert index["sets"]["BBB"] == index["sets"]["CCC"] == inherited
+    assert index["sets"]["DDD"] == stamped
+    assert index["built_at"] == "2026-11-25T20:36:08"
+    assert index["scryfall_updated_at"] == "2026-11-25T22:06:35.065+00:00"
+    assert index["model_id"] == "_foundation/v1"
+
+    # Rewriting the upgraded index changes nothing: no clock is involved.
+    first = index_path.read_bytes()
+    assert bab.update_index(out, {}, meta, world["manifest"]) == (index, [])
+    assert index_path.read_bytes() == first
+
+    # No per-set stamp, no cards.json stamp and no top-level one: unusable.
+    payload = json.loads(first)
+    del payload["scryfall_updated_at"]
+    payload["sets"]["EEE"] = legacy
+    index_path.write_text(json.dumps(payload))
+    index, stale = bab.update_index(out, {}, meta, world["manifest"])
+    assert stale == ["EEE"] and list(index["sets"]) == ["AAA", "BBB", "CCC", "DDD"]
+
+
+def test_index_file_has_sorted_keys_and_compact_deterministic_bytes(world):
+    _build(world, [SET, NEW_SET])
+    index_path = world["out"] / "index.json"
+    raw = index_path.read_text()
+    index = json.loads(raw)
+    assert raw == json.dumps(
+        index, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+    )
+    assert list(index) == sorted(index)
+    assert list(index["sets"]) == sorted(index["sets"])
+    assert all(list(entry) == sorted(entry) for entry in index["sets"].values())
+
+    # A hand-merged, unsorted index is rewritten in the canonical order.
+    scrambled = {key: index[key] for key in reversed(list(index))}
+    scrambled["sets"] = {
+        code: {key: entry[key] for key in reversed(list(entry))}
+        for code, entry in reversed(list(index["sets"].items()))
+    }
+    index_path.write_text(json.dumps(scrambled))
+    meta = {"model_id": index["model_id"]}
+    bab.update_index(world["out"], {}, meta, world["manifest"])
+    assert index_path.read_text() == raw
+
+
+def test_stamp_order_is_chronological_not_lexical():
+    assert bab._newest(["2026-08-15", "2026-08-15T21:05:41.265+00:00"]) == (
+        "2026-08-15T21:05:41.265+00:00"
+    )
+    assert bab._newest(["2026-08-16T01:00:00+02:00", "2026-08-15T23:30:00Z"]) == (
+        "2026-08-15T23:30:00Z"
+    )
+    assert bab._newest(["x", "2026-08-15", None]) == "2026-08-15"
+    assert bab._newest([]) is None
 
 
 def test_all_failed_does_not_rewrite_index_and_removes_stale_ratings(world):
@@ -544,8 +813,9 @@ def test_hob_only_failure_removes_existing_index_entry_without_refreshing_index(
     entries, failures, _, _ = _build(world, ["HOB"])
     assert entries == {} and "HOB" in failures
     after = json.loads(index_path.read_text())
-    assert "HOB" not in after["sets"]
-    assert after["built_at"] == before["built_at"]
+    # No set is left, so no stamp is: neither the removed set's stamps nor
+    # the failed run's clock and snapshot label the empty index.
+    assert after == dict(before, sets={}, built_at=None, scryfall_updated_at=None)
     assert not (world["out"] / "HOB" / "assets.npz").exists()
 
 
@@ -869,6 +1139,18 @@ def test_main_reports_failures_with_nonzero_exit(world, monkeypatch, capsys):
     assert SET in captured.out and "grpIds" in captured.out
     assert bab.main(["--set", SET, "--out", str(world["out"])]) == 0
     assert bab.main(["--all", "--out", str(world["out"])]) == 1
+
+    # A dropped entry is reported whether its manifest differs or it lacks
+    # fields, so the warning names both causes.
+    capsys.readouterr()
+    index_path = world["out"] / "index.json"
+    payload = json.loads(index_path.read_text())
+    payload["sets"]["OLD"] = dict(payload["sets"][SET], manifest_hash="deadbeef")
+    payload["sets"]["BROKEN"] = {"picks_per_pack": 14}
+    index_path.write_text(json.dumps(payload))
+    assert bab.main(["--set", SET, "--out", str(world["out"])]) == 0
+    err = capsys.readouterr().err
+    assert "dropped incompatible or malformed index entries: ['BROKEN', 'OLD']" in err
 
 
 def test_main_accepts_explicit_arena_ids_file(world, monkeypatch):

@@ -23,8 +23,13 @@ Per set, under electron/resources/draftfm/sets/<SET>/:
                — one entry per NAME (grpId -> name lives in assets.npz)
   index.json   {"model_id", "model_manifest_hash", "scryfall_updated_at",
                 "built_at", "sets": {SET: {picks_per_pack, manifest_hash,
-                cards, grp_ids, text_missing, built_at}}}, merged over
-               any existing index so sets can be built one at a time.
+                cards, grp_ids, text_missing, built_at,
+                scryfall_updated_at}}}, keys sorted, merged over any existing
+               index so sets can be built one at a time. Each set records the
+               snapshot it was built from; the top-level stamps are the
+               newest per-set ones. Building one set keeps every other entry
+               built against the same model manifest and drops (and reports)
+               the rest.
 
 Universe per set: names = the curated draft vocab when it exists (training
 sets; already includes bonus sheets), else the non-basic English names among
@@ -75,13 +80,15 @@ EMBED_PYTHON = REPO_ROOT / ".venv-embed" / "bin" / "python"
 # assets build; the near-empty day-zero HOB case is rejected explicitly in
 # universe(). Keep the generic policy switch here so its behavior stays tested.
 MISSING_GRP_IDS_POLICY = "report"
+# Sorted: index.json is written with sorted keys.
 PUBLIC_SET_KEYS = (
-    "picks_per_pack",
-    "manifest_hash",
+    "built_at",
     "cards",
     "grp_ids",
+    "manifest_hash",
+    "picks_per_pack",
+    "scryfall_updated_at",
     "text_missing",
-    "built_at",
 )
 
 
@@ -982,11 +989,17 @@ def build_cards(set_code, names, snapshot):
 # Orchestration
 
 
-def _write_json(path, payload):
+def _write_json(path, payload, sort_keys=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, ensure_ascii=False, separators=(",", ":"))
+        json.dump(
+            payload,
+            fh,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=sort_keys,
+        )
     os.replace(tmp, path)
 
 
@@ -1064,6 +1077,7 @@ def build_set(
         "grp_ids": sum(len(g) for g in grp_lists.values()),
         "text_missing": len(text_missing),
         "built_at": built_at,
+        "scryfall_updated_at": snapshot.updated_at,
         "names_source": prov["source"],
         "_names_without_grp_ids": missing_grp_ids,
     }
@@ -1104,7 +1118,46 @@ def invalidate_set_output(out_dir, set_code):
     return errors
 
 
-def update_index(out_dir, entries, meta, manifest, snapshot, requested=()):
+def _stamp_key(stamp):
+    """Chronological sort key for an ISO date or datetime (unparseable first)."""
+    text = str(stamp)
+    try:
+        when = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        return (0, 0.0, text)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    return (1, when.timestamp(), text)
+
+
+def _newest(stamps):
+    stamps = [stamp for stamp in stamps if stamp]
+    return max(stamps, key=_stamp_key) if stamps else None
+
+
+def _cards_stamp(out_dir, set_code):
+    """`scryfall_updated_at` recorded in <out>/<SET>/cards.json, else None."""
+    if not SET_CODE_RE.fullmatch(str(set_code)):
+        return None
+    try:
+        payload = json.loads((Path(out_dir) / set_code / "cards.json").read_text())
+    except (OSError, ValueError):
+        return None
+    stamp = payload.get("scryfall_updated_at") if isinstance(payload, dict) else None
+    return stamp if isinstance(stamp, str) and stamp else None
+
+
+def update_index(out_dir, entries, meta, manifest, requested=()):
+    """Merge freshly built entries over <out>/index.json and rewrite it.
+
+    Each set entry records the Scryfall snapshot it was built from, so sets
+    built from different snapshots coexist. Existing entries are kept as they
+    are unless they were built against another model manifest (or are
+    malformed): those are dropped and returned as stale. An entry written
+    before per-set stamps existed takes the stamp in its own cards.json, else
+    the index's previous top-level stamp. The top-level stamps are the newest
+    per-set ones, so the same entries always produce the same file.
+    """
     index_path = Path(out_dir) / "index.json"
     payload = {}
     if index_path.exists():
@@ -1112,7 +1165,9 @@ def update_index(out_dir, entries, meta, manifest, snapshot, requested=()):
             payload = json.loads(index_path.read_text())
         except (json.JSONDecodeError, AttributeError):
             payload = {}
+    payload = payload if isinstance(payload, dict) else {}
     manifest_hash = manifest["content_hash"]
+    previous_stamp = payload.get("scryfall_updated_at")
 
     def public_entry(entry):
         if not isinstance(entry, dict) or any(
@@ -1121,19 +1176,20 @@ def update_index(out_dir, entries, meta, manifest, snapshot, requested=()):
             return None
         return {key: entry[key] for key in PUBLIC_SET_KEYS}
 
-    raw_existing = payload.get("sets", {}) if isinstance(payload, dict) else {}
+    raw_existing = payload.get("sets", {})
     raw_existing = raw_existing if isinstance(raw_existing, dict) else {}
-    compatible_index = (
-        payload.get("model_manifest_hash") == manifest_hash
-        and payload.get("scryfall_updated_at") == snapshot.updated_at
-    )
+    compatible_index = payload.get("model_manifest_hash") == manifest_hash
     existing, stale = {}, []
     for code, entry in raw_existing.items():
-        clean = public_entry(entry)
         # Requested sets are deliberately replaced or omitted after a failed
         # rebuild; they are not unrelated stale-manifest entries.
         if code in requested:
             continue
+        if isinstance(entry, dict) and not entry.get("scryfall_updated_at"):
+            stamp = _cards_stamp(out_dir, code) or previous_stamp
+            if stamp:
+                entry = dict(entry, scryfall_updated_at=stamp)
+        clean = public_entry(entry)
         if (
             not compatible_index
             or clean is None
@@ -1150,19 +1206,30 @@ def update_index(out_dir, entries, meta, manifest, snapshot, requested=()):
             raise BundleError(f"{code}: builder produced an incomplete index entry")
         public[code] = clean
     existing.update(public)
+    sets = {code: existing[code] for code in sorted(existing)}
     index = {
+        "built_at": _newest(entry["built_at"] for entry in sets.values()),
         "model_id": meta.get("model_id"),
         "model_manifest_hash": manifest_hash,
-        "scryfall_updated_at": snapshot.updated_at,
-        "built_at": _now(),
-        "sets": {code: existing[code] for code in sorted(existing)},
+        "scryfall_updated_at": _newest(
+            entry["scryfall_updated_at"] for entry in sets.values()
+        ),
+        "sets": sets,
     }
-    _write_json(index_path, index)
+    _write_json(index_path, index, sort_keys=True)
     return index, sorted(stale)
 
 
 def drop_failed_index_entries(out_dir, failed_sets):
-    """Remove failed requested sets without relabelling the remaining index."""
+    """Remove failed requested sets from an existing index.
+
+    The remaining entries are left as they are and no clock is read. The two
+    top-level stamps are recomputed as the newest per-set ones, as
+    update_index writes them, so a removed set's snapshot no longer labels the
+    index. An index holding an entry without its own stamps keeps its
+    top-level ones: update_index reads them as that entry's fallback. An index
+    in which no failed set appears is not rewritten.
+    """
     index_path = Path(out_dir) / "index.json"
     if not index_path.is_file():
         return []
@@ -1176,7 +1243,18 @@ def drop_failed_index_entries(out_dir, failed_sets):
     if removed:
         for code in removed:
             del payload["sets"][code]
-        _write_json(index_path, payload)
+        remaining = list(payload["sets"].values())
+        if all(
+            isinstance(entry, dict)
+            and entry.get("built_at")
+            and entry.get("scryfall_updated_at")
+            for entry in remaining
+        ):
+            payload["built_at"] = _newest(entry["built_at"] for entry in remaining)
+            payload["scryfall_updated_at"] = _newest(
+                entry["scryfall_updated_at"] for entry in remaining
+            )
+        _write_json(index_path, payload, sort_keys=True)
     return removed
 
 
@@ -1225,7 +1303,7 @@ def build(
             failures[set_code] = f"{err}{cleanup}"
     if entries:
         index, stale = update_index(
-            out_dir, entries, meta, manifest, snapshot, requested=set_codes
+            out_dir, entries, meta, manifest, requested=set_codes
         )
     else:
         drop_failed_index_entries(out_dir, failures)
@@ -1270,8 +1348,9 @@ def _report(out_dir, entries, failures, index, stale, snapshot, model_dir):
         print(f"FAILED {set_code}: {failures[set_code]}", file=sys.stderr)
     if stale:
         print(
-            f"WARNING: index has sets built against another manifest: {stale} "
-            f"(rebuild them)",
+            f"WARNING: dropped incompatible or malformed index entries: {stale} "
+            f"(built against another model manifest, or missing fields; "
+            f"rebuild them)",
             file=sys.stderr,
         )
 
