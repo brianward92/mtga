@@ -1,43 +1,75 @@
 # MTGA / DraftFM
 
-This repository contains DraftFM research code and paper artifacts, plus the
-MTG Registry web app and MTGA Draft Assistant desktop app.
+## What this repository provides
+
+1. **DraftFM research and papers.** A cross-set draft model that scores a
+   Magic set from its public card records, the code that trains and
+   evaluates it, and two manuscripts under `paper/`.
+2. **MTGA Draft Assistant** (`electron/`). A macOS overlay for MTG Arena
+   drafts that runs the bundled DraftFM model locally.
+3. **MTG Registry** (`app/`). A card database browser and physical inventory
+   tracker served as a local web app.
+
+It also holds a legacy draft API (per-set models served over HTTP), which
+the overlay no longer uses. See [Legacy: Draft API](#legacy-draft-api).
+
+When a new set comes out, follow
+[`docs/set_update_runbook.md`](docs/set_update_runbook.md): look up the set
+code, add it to the overlay, evaluate the frozen model on it and update the
+model.
 
 ## DraftFM Research
 
-DraftFM is a cross-set draft model that scores unseen Magic sets from public
-card features. Its frozen MSH evaluation reached 57.0% top-1 agreement with
-high-win-rate players. Start here:
+DraftFM scores the cards in the current pack given the drafted pool. Every
+card enters as a frozen 775-dimensional function of its public card record,
+with no card or set identities, so an unseen set is scored by the same
+machinery as a familiar one.
+
+- **Development result** (abstract of [`paper/draftfm.tex`](paper/draftfm.tex)):
+  a 1.6-million-parameter network fitted on 149 million human picks from 29
+  expansions reaches 50.8%, 60.4% and 56.7% top-1 agreement on three
+  expansions withheld in their entirety. Uniform chance at the opening pick
+  is about 7%.
+- **Shipped model** `v20260809_final_d256`: the same architecture refitted
+  on all 32 observed expansions. It produced the sealed forecast for The
+  Hobbit (HOB) before that set was draftable on Arena.
+- **Out of sample on HOB**
+  ([`docs/results/hob_model_20260927/metrics.csv`](docs/results/hob_model_20260927/metrics.csv)):
+  57.34% top-1 and 88.69% top-3 agreement over 1,833,289 picks from 43,650
+  Premier Draft drafts, and 54.06% top-1 when forced picks are removed. No
+  HOB data entered training.
+
+Start here:
 
 - Main paper: [`paper/draftfm.pdf`](paper/draftfm.pdf)
-- Reproducibility companion: [`paper/companion.pdf`](paper/companion.pdf)
-- Frozen protocol and post-evaluation chronology: [`docs/eval_protocol.md`](docs/eval_protocol.md)
-- Exact paper run pins and checkpoint hashes: [`paper/data/run_manifest.json`](paper/data/run_manifest.json)
+- Follow-up (HOB evaluation and the Reality Fracture forecast):
+  [`paper/draftfm_followup.pdf`](paper/draftfm_followup.pdf), with build
+  notes in [`paper/README_followup.md`](paper/README_followup.md)
+- Protocols: [`docs/eval_protocol.md`](docs/eval_protocol.md) (the protocol
+  was frozen at tag `eval-protocol-v1.1`, and the file adds a later chronology
+  note and wording edits), [`docs/eval_protocol_rebuild.md`](docs/eval_protocol_rebuild.md)
+  and [`docs/hob_model_protocol_20260927.md`](docs/hob_model_protocol_20260927.md)
+- Results by set: [`docs/results/`](docs/results/)
 - Experiment ledger: [`experiments/ledger.jsonl`](experiments/ledger.jsonl)
 
 ### Release (2026-08)
 
-All artifacts needed for a clean-clone reproduction are published:
-
 - Model weights, ONNX exports, and pinned manifests:
   [huggingface.co/brianward92/draftfm](https://huggingface.co/brianward92/draftfm)
-  (14 checkpoints, sha256-pinned in `paper/data/run_manifest.json`)
-- Per-pick prediction archive (recompute every paper table without a GPU):
+- Per-pick prediction archive:
   [huggingface.co/datasets/brianward92/draftfm-frozen-eval](https://huggingface.co/datasets/brianward92/draftfm-frozen-eval)
 
-To rebuild the paper tables from a fresh clone:
+The shipped model's ONNX export is tracked in
+`electron/resources/draftfm/model/v20260809_final_d256/`. Its `meta.json`
+records the training list and the checkpoint hash (`checkpoint_sha256`), so
+verify a downloaded `best.pt` against that value.
 
-```bash
-python -m venv .venv && .venv/bin/pip install -r requirements-foundation.txt
-hf download brianward92/draftfm --include "paper-data/runs/*" --local-dir /tmp/draftfm
-cp -R /tmp/draftfm/paper-data/runs paper/data/runs
-.venv/bin/python scripts/make_paper_tables.py
-```
-
-The generator refuses missing or mismatched pinned runs instead of silently
-selecting a newer local experiment. To run models, download the checkpoints
-from the Hugging Face model repo and verify each `best.pt` sha256 against
-`paper/data/run_manifest.json`.
+The July 2026 working paper was replaced on 2026-08-09 (commit 560fe59). Its
+`paper/companion.pdf`, `paper/data/run_manifest.json` and
+`paper/data/anchors.json` are in git history only.
+`scripts/make_paper_tables.py` reads the last two files, so it does not run
+on the current tree. The follow-up paper's tables are rebuilt with
+`scripts/build_followup_tables.py` (see `paper/README_followup.md`).
 
 ## Live Product: MTG Registry
 
@@ -148,17 +180,27 @@ Restart:
 
 ## Secondary App: MTGA Draft Assistant
 
-`electron/` contains a separate Electron desktop app named MTGA Draft Assistant. It is
-for MTG Arena log parsing, overlay display, match history, and Arena inventory
-snapshots. It is not the web inventory app served on port `8000`.
+`electron/` contains a separate Electron desktop app named MTGA Draft
+Assistant (version 0.2.0). It is a macOS menu-bar app that tails Arena's
+`Player.log`, draws one overlay on the Arena window during a draft, and
+recommends picks with DraftFM. The model runs locally through
+`onnxruntime-node`: the ONNX export and 35 per-set bundles ship inside the
+app under `electron/resources/draftfm/`, and the app has no server client.
+It is not the web inventory app served on port `8000`.
 
-## Draft Assistant
+- Features and usage: [`electron/README.md`](electron/README.md)
+- Modules and data flow: [`electron/docs/ARCHITECTURE.md`](electron/docs/ARCHITECTURE.md)
+- Tests: [`electron/docs/TESTING.md`](electron/docs/TESTING.md)
+- Packaging and adding a set: [`electron/docs/RELEASE.md`](electron/docs/RELEASE.md)
 
-A self-hosted draft advisor: this box holds the
-data, trains the models, and serves an EV-per-card API; the MTGA Draft Assistant
-overlay on the gaming machine tails `Player.log` locally and calls the API.
-Card stats come from 17Lands public data (CC BY 4.0) — anything user-facing
-must display "Data from 17Lands.com".
+## Legacy: Draft API
+
+This is the earlier self-hosted design: a server box holds the 17Lands data,
+trains one pick model per set, and serves an EV-per-card API that the overlay
+called. The overlay no longer calls it (nothing under `electron/main`,
+`electron/renderer` or `electron/shared` references the API). The code
+remains for the box that runs it. Card stats come from 17Lands public data
+(CC BY 4.0), so anything user-facing must display "Data from 17Lands.com".
 
 Server pieces (all in `mtga/lands/`, `mtga/models/`, `mtga/draft_api.py`):
 
@@ -182,7 +224,12 @@ Server pieces (all in `mtga/lands/`, `mtga/models/`, `mtga/draft_api.py`):
 
 Environments: `.venv` (web/pipeline) and `.venv-ml` (torch pins; disposable)
 — both Python 3.12 built by `scripts/setup.sh` / `scripts/setup_ml.sh`
-(Homebrew python if available, else a uv-managed CPython).
+(Homebrew python if available, else a uv-managed CPython). `.venv-embed`
+(`scripts/setup_embed.sh`) is the only one with sentence-transformers. The
+nightly scripts default to `.venv-ml`. On a machine that does not have it,
+set `MTGA_DRAFT_PYTHON` to an interpreter that can import `mtga`.
+`scripts/setup.sh` installs `mtga_repo.pth` into `.venv` for that. A `.venv`
+without that file also needs `PYTHONPATH` set to the repository root.
 
 Nightly automation (add to crontab; offset from the midnight Scryfall jobs):
 
