@@ -1044,6 +1044,24 @@ def next_steps(facts, catalog):
     code = facts["code"]
     steps = []
 
+    if facts["unreleased"] and facts["in_model"] is False:
+        steps.append(
+            {
+                "title": (
+                    "Optional, before release: seal a first-pick forecast "
+                    "(network: api.scryfall.com)"
+                ),
+                "command": f"{PYTHON} scripts/fetch_set_cards.py --set {code} --count",
+                "lines": [
+                    "When Scryfall lists the whole set, follow "
+                    f'{RUNBOOK}, section (g) "Seal a forecast before release".',
+                    "The forecast counts from the moment it is public. A local "
+                    "file or hash is not a publication.",
+                ],
+                "optional": True,
+            }
+        )
+
     overlay = facts["overlay"]
     if overlay["status"] != "ok":
         reason = {

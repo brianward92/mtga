@@ -788,6 +788,17 @@ def test_non_draft_and_unreleased_sets_get_a_caveat_not_numbers(tree, capsys):
     # no clock is read below main(): without a date nothing is unreleased
     assert _steps(tree, "NEW")[0]["unreleased"] is False
 
+    # before release, sealing a forecast is offered first and is optional
+    seal = steps[0]
+    assert seal["optional"] and seal["title"].startswith("Optional, before release")
+    assert seal["command"] == (
+        "PYTHONPATH=. .venv/bin/python scripts/fetch_set_cards.py --set NEW --count"
+    )
+    assert any('section (g) "Seal a forecast before release"' in x for x in seal["lines"])
+    assert _commands(steps) == _commands(_steps(tree, "NEW")[1])
+    released = _steps(tree, "NEW", today=TODAY)[1]
+    assert not any("fetch_set_cards" in (s["command"] or "") for s in released)
+
     # DATX is a token set with no draft data; DAT's type does not matter
     # once the repo holds draft files for it
     facts, _ = _steps(tree, "DATX")

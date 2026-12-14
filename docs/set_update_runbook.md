@@ -3,7 +3,8 @@
 Run everything from the repository root. `XYZ` stands for the set code.
 `<DATA_ROOT>` is `$MTGA_DATA_ROOT` (default `/opt/$USER/dat/mtga`, see
 `mtga/lands/paths.py`). Steps (a) and (d) are offline. Step (c), `--fetch`
-in (b) and the corpus download in (e) use the network.
+in (b), the corpus download in (e) and the card-list fetch in (g) use the
+network.
 
 ## (a) Look up the set code
 
@@ -37,6 +38,10 @@ PYTHONPATH=. .venv-embed/bin/python scripts/build_app_bundle.py --set XYZ --fetc
   in `<DATA_ROOT>/scryfall/` is used (`--scryfall PATH` overrides).
 - `--arena-ids PATH` takes a JSON object of card name to grpId list, for a
   set whose Arena ids are not on Scryfall yet (TRK was built this way).
+- A set the model did not train on has no curated vocab, so its bundle gets
+  no basic lands. Add `--basic-lands electron/resources/draftfm/sets/BRO/assets.npz`
+  to append BRO's five rows, the ones the evaluator adds in (d).
+  `electron/tests/set-bundles.test.ts` fails for a set without them.
 - `--emit-app-cards` rewrites `electron/resources/draftfm/arena-cards.json`
   from the installed Arena card database (`--arena-db PATH` to name one).
 - The other sets stay in `sets/index.json`, and any dropped entry is printed.
@@ -130,23 +135,25 @@ with the set as a parameter. The results so far are
 [`results/fra_model_20261212/`](results/fra_model_20261212/) and
 [`results/trk_model_20261212/`](results/trk_model_20261212/).
 
-TRK needs `--extra-assets` and `--alias`. Its draft files name 341 cards.
-The 306-card TRK bundle lacks 30 of them, the Stardates bonus sheet
-(Scryfall set `sds`), and spells one card `All Good Things...` where the
-draft files say `All Good Things . . .`. The other five are basic lands,
-which come from `--basic-assets` for every set. The TRK result was run as:
+TRK's draft files name 341 cards. The TRK bundle has a row for each of them
+(since 2026-12-13): the 306 cards of the set, the 30 cards of the Stardates
+bonus sheet (Scryfall set `sds`), and the five basic lands. One row is named
+`All Good Things . . .`, the way the draft files and Arena spell it. So TRK
+needs no `--extra-assets` and no `--alias`:
 
 ```bash
-HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONPATH=. .venv-embed/bin/python scripts/build_app_bundle.py --set SDS \
-  --scryfall <DATA_ROOT>/scryfall/default_cards-2026-11-25.jsonl.gz --out <DATA_ROOT>/eval/TRK/bonus_sheet
 PYTHONPATH=. .venv/bin/python scripts/eval_set_model.py --set TRK \
-  --drafts <DATA_ROOT>/17lands/raw/draft_data_public.TRK.PremierDraftCombined.PremierDraft-rows.csv.gz \
-  --extra-assets <DATA_ROOT>/eval/TRK/bonus_sheet/SDS/assets.npz \
-  --alias 'All Good Things . . .=All Good Things...' --date 20261212 all
+  --drafts <DATA_ROOT>/17lands/raw/draft_data_public.TRK.PremierDraftCombined.PremierDraft-rows.csv.gz all
 ```
 
-The Stardates bundle is under the data root and outside git, so the TRK
-result needs that build step before it can be run again.
+On 2026-12-13 the `assets` step of this command gave 341 rows, each equal to
+the same card's row in the published TRK features. Only the row order
+differs. The published TRK result (`--date 20261212`) predates this bundle.
+It was run on the 306-card bundle of that date. The Stardates rows came from
+a bundle built with `build_app_bundle.py --set SDS --out
+<DATA_ROOT>/eval/TRK/bonus_sheet`, passed as `--extra-assets`, and
+`--alias 'All Good Things . . .=All Good Things...'` matched the old
+spelling. The basic lands came from `--basic-assets`, as for every set.
 
 ## (e) Update the model (retrain through the newest sets)
 
@@ -239,3 +246,122 @@ Any change to weights, features, vocabulary, text encoder or scoring is a
 new version with its own tag. Keep the previous version's forecast and
 results, and never overwrite a forecast after the set has been observed:
 see [`set_followup_template.md`](set_followup_template.md).
+
+## (g) Seal a forecast before release
+
+A first-pick forecast for a new set is sealed on the day Scryfall lists the
+whole set, before prerelease play. The frozen model scores the card list.
+No 17Lands data is read. The rules for a public forecast are in
+[`set_followup_template.md`](set_followup_template.md), section "The next
+public prediction". The steps below are the ones that sealed the FRA
+forecast in `data/forecast_20260919/`, with the set as a parameter.
+`<DAY>` is the retrieval date as `YYYYMMDD`, and `<REL>` is the set's
+tabletop release date as `YYYY-MM-DD`.
+
+1. Watch the card list. This makes one request and writes nothing:
+
+   ```bash
+   PYTHONPATH=. .venv/bin/python scripts/fetch_set_cards.py --set XYZ --count
+   ```
+
+   On 2026-12-13 Scryfall listed 24 English NAU printings. A full set has
+   several hundred.
+
+2. Fetch the card list into a new folder. A folder that already holds a
+   card list is never overwritten, so a later snapshot needs a new folder.
+
+   ```bash
+   PYTHONPATH=. .venv/bin/python scripts/fetch_set_cards.py --set XYZ \
+     --out-dir data/forecast_<DAY>/inputs --extra 'spg=set:spg date:<REL>'
+   ```
+
+   The main query is `set:xyz lang:en` with `unique=prints` and
+   `order=set`. Each `--extra 'LABEL=QUERY'` adds one search for bonus-sheet
+   or guest cards. FRA used `spg=set:spg date:2026-10-02` for its 10 Special
+   Guests. The script writes each page as received with a sidecar (url,
+   fetched_at, sha256), the merged `xyz_cards.json`, the count table
+   `xyz_card_counts.csv` and `xyz_fetch_summary.json`. Requests are at
+   least 100 ms apart and carry a generic client name.
+
+3. Check that the list is complete. Read the report the script prints:
+   - `listed` equals `fetched` for every query.
+   - The main set has no missing collector numbers up to its highest one,
+     and the highest one matches the set size Wizards announced.
+   - The rarity counts look like a full set. FRA had 86 common, 109
+     uncommon, 65 rare and 29 mythic names in the main set, plus 10 guests.
+   - No line says `incomplete record`.
+   - The booster flag may still be unset. FRA had 0 of 471 printings
+     marked at its seal, so this flag alone does not show an incomplete list.
+
+   If anything is missing, wait and fetch again into a new folder.
+
+4. Prepare the features. The text encoder runs offline from the copy of
+   `BAAI/bge-small-en-v1.5` kept with the FRA forecast. Point `HF_HOME` at
+   a working copy so the archive is never written to.
+
+   ```bash
+   mkdir -p <scratch>/hf_home && cp -R data/forecast_20260919/hf_cache/hub <scratch>/hf_home/
+   M=electron/resources/draftfm/model/v20260809_final_d256
+   ARGS=(--set XYZ --cards data/forecast_<DAY>/inputs/xyz_cards.json
+     --manifest $M/featurizer_manifest.json --version-dir $M
+     --reference-seal data/forecast_20260919/inputs/seal_manifest.json
+     --out-dir data/forecast_<DAY>/xyz)
+   HF_HOME=<scratch>/hf_home HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
+     PYTHONPATH=. .venv-embed/bin/python scripts/score_set_forecast.py prepare "${ARGS[@]}"
+   ```
+
+   `--checkpoint` is optional. The checkpoint `best.pt` is not on this Mac,
+   so the script verifies the export instead: its `meta.json` must name the
+   seal's checkpoint digest (`9442f1de...`), the export must match the seal's
+   description of it, and its five `.onnx`, `.onnx.data` and `.npz` files
+   must match the digests recorded in
+   `paper/data/followup_20260920/forecast_manifest.json`
+   (`--export-manifest` names another record). Any difference stops the run.
+   The manifests then say that the checkpoint file was not present and the
+   export was verified. With `--checkpoint`, its sha256 must equal the seal's
+   and nothing else changes.
+
+5. Score:
+
+   ```bash
+   PYTHONPATH=. .venv/bin/python scripts/score_set_forecast.py score "${ARGS[@]}"
+   ```
+
+   This writes `xyz_p1p1_forecast.csv`, the same table as parquet and
+   `forecast_manifest.json` with every input and output digest. Its status
+   reads "local candidate; not publicly sealed".
+
+6. Verify. Run steps 4 and 5 again into a second folder and check that
+   both CSV and parquet files have the same sha256. Check that the CSV has
+   one row per name and that this count equals the sum of `scored_names` in
+   the count table. To check the tooling itself, rerun the FRA forecast
+   from `data/forecast_20260919/inputs/fra_cards.json` into a scratch
+   folder. On 2026-12-13, without the checkpoint, it gave a CSV with sha256
+   `116fc528...`, byte-identical to the sealed one, and the parquet,
+   `features.npz` and `cards.csv` were byte-identical too. Replaying the
+   saved FRA pages with `fetch_set_cards.py --replay
+   data/forecast_20260919/inputs --extra 'spg=set:spg date:2026-10-02'`
+   rebuilds `fra_cards.json` byte for byte.
+
+7. Package and publish. The public forecast holds the complete scored card
+   list with canonical card identities, raw scores, ranks and letter
+   grades, the conditioning settings, the input digests, the model version
+   and the output digests: the CSV, `forecast_manifest.json`,
+   `features_manifest.json`, `xyz_fetch_summary.json` and
+   `xyz_card_counts.csv`. Publication is a separate step that someone does
+   and records.
+
+Record five timestamps, each on its own:
+
+| Timestamp | Where it comes from |
+|---|---|
+| Card data retrieval | `last_fetched_at` in `xyz_fetch_summary.json` |
+| Forecast generation | `generated_at_utc` in `forecast_manifest.json` |
+| First public publication | The public artifact itself. Link it. |
+| Prerelease play | The first day of tabletop prerelease events |
+| Digital release | The set's release on Arena |
+
+A local file or hash proves neither public availability nor a prerelease
+commitment. The forecast counts from the moment it is public. If it went
+public after prerelease play began, say exactly that. Until it is public,
+call it a local candidate.
