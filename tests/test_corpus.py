@@ -82,8 +82,12 @@ def test_p1p1_missing_sets():
 def test_picks_per_pack():
     fifteens = {c for c, s in corpus.CORPUS.items() if s.picks_per_pack == 15}
     assert fifteens == {"STX", "KTK"}
+    thirteens = {c for c, s in corpus.CORPUS.items() if s.picks_per_pack == 13}
+    assert thirteens == {"ECL"}
     assert all(
-        s.picks_per_pack == 14 for c, s in corpus.CORPUS.items() if c not in fifteens
+        s.picks_per_pack == 14
+        for c, s in corpus.CORPUS.items()
+        if c not in fifteens | thirteens
     )
 
 

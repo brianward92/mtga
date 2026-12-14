@@ -1,7 +1,7 @@
 {
   "set": "HOB",
   "scryfall_updated_at": "2026-08-16T21:05:33.870+00:00",
-  "built_at": "2026-08-16T18:44:19",
+  "built_at": "2026-12-13T15:55:49",
   "cards": {
     "Long-Bodied Grey Dog": {
       "rarity": "common",
@@ -2477,6 +2477,66 @@
       "type": "Land",
       "scryfallId": "612cf954-f86c-4629-99df-4874d56fded3",
       "oracleText": "This land enters tapped.\n{T}: Add {B} or {G}.\n{2}{B}{G}, {T}, Sacrifice this land: Put two +1/+1 counters on target Bear, Spider, or Wolf you control. Activate only as a sorcery.",
+      "faces": [],
+      "hasBackFace": false
+    },
+    "Forest": {
+      "rarity": "land",
+      "colors": "",
+      "colorIdentity": "G",
+      "manaCost": "",
+      "manaValue": 0,
+      "type": "Basic Land — Forest",
+      "scryfallId": "1a1b7277-0c09-42ab-aa6b-542a1e402580",
+      "oracleText": "({T}: Add {G}.)",
+      "faces": [],
+      "hasBackFace": false
+    },
+    "Island": {
+      "rarity": "land",
+      "colors": "",
+      "colorIdentity": "U",
+      "manaCost": "",
+      "manaValue": 0,
+      "type": "Basic Land — Island",
+      "scryfallId": "bf35ed4f-fa34-4fd6-b7d8-3c4aeda1e9ea",
+      "oracleText": "({T}: Add {U}.)",
+      "faces": [],
+      "hasBackFace": false
+    },
+    "Mountain": {
+      "rarity": "land",
+      "colors": "",
+      "colorIdentity": "R",
+      "manaCost": "",
+      "manaValue": 0,
+      "type": "Basic Land — Mountain",
+      "scryfallId": "95083e1d-faf5-40e4-9be5-909cd01cc2b5",
+      "oracleText": "({T}: Add {R}.)",
+      "faces": [],
+      "hasBackFace": false
+    },
+    "Plains": {
+      "rarity": "land",
+      "colors": "",
+      "colorIdentity": "W",
+      "manaCost": "",
+      "manaValue": 0,
+      "type": "Basic Land — Plains",
+      "scryfallId": "22de1edc-ec67-4694-ab88-2a679c8a450f",
+      "oracleText": "({T}: Add {W}.)",
+      "faces": [],
+      "hasBackFace": false
+    },
+    "Swamp": {
+      "rarity": "land",
+      "colors": "",
+      "colorIdentity": "B",
+      "manaCost": "",
+      "manaValue": 0,
+      "type": "Basic Land — Swamp",
+      "scryfallId": "1c90f777-2f98-4010-80a3-5fe395747e5f",
+      "oracleText": "({T}: Add {B}.)",
       "faces": [],
       "hasBackFace": false
     }

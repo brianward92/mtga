@@ -1174,6 +1174,221 @@ def test_main_accepts_explicit_arena_ids_file(world, monkeypatch):
     )
 
 
+SHEET = "SHT"
+SHEET_CARD = "Sheet Guest"
+SHEET_OTHER = "Sheet Other"
+ELLIPSIS = "Ends Here..."
+ELLIPSIS_DRAFT = "Ends Here . . ."
+
+
+def _sheet_snapshot(world):
+    """The fixture snapshot plus a bonus sheet for NEW and one NEW card that
+    the draft data spells its own way."""
+    rows = snapshot_rows() + [
+        # The sheet's own printing: on Arena, outside boosters, no arena_id.
+        scry(
+            SHEET_CARD,
+            set_="sht",
+            rarity="mythic",
+            booster=False,
+            released_at="2026-08-01",
+        ),
+        # An older printing holds the only Scryfall arena_id.
+        scry(
+            SHEET_CARD,
+            set_="oth",
+            arena_id=401,
+            rarity="rare",
+            released_at="2020-01-01",
+        ),
+        # A newer printing elsewhere must supply neither features nor art.
+        scry(SHEET_CARD, set_="zzz", rarity="uncommon", released_at="2027-01-01"),
+        scry(
+            SHEET_OTHER,
+            set_="sht",
+            rarity="mythic",
+            booster=False,
+            released_at="2026-08-01",
+        ),
+        # A sheet reprint of a card the set already has adds no second row.
+        scry(
+            "New Rare",
+            set_="sht",
+            rarity="mythic",
+            booster=False,
+            released_at="2026-08-01",
+        ),
+        scry(ELLIPSIS, set_="new", released_at="2026-08-01"),
+    ]
+    path = write_snapshot(
+        bab.scryfall_dir() / "default_cards-2026-11-25.jsonl.gz", rows
+    )
+    cache = textemb._read_cache(paths.TEXT_EMB_CACHE)
+    for name in (SHEET_CARD, SHEET_OTHER, ELLIPSIS):
+        cache[names_mod.norm_17lands(name)] = np.full(
+            textemb.EMBED_DIM, 0.25, dtype=np.float32
+        )
+    textemb._write_cache(paths.TEXT_EMB_CACHE, cache)
+    return bab.Snapshot(path, "2026-11-25T22:06:35.065+00:00")
+
+
+def _read_bundle(world, set_code):
+    with np.load(world["out"] / set_code / "assets.npz") as z:
+        names = [str(n) for n in z["names"]]
+        grp = json.loads(str(z["grp_ids"]))
+        rarity = dict(zip(names, z["rarity_ids"].tolist()))
+        features = z["features"].copy()
+    cards = json.loads((world["out"] / set_code / "cards.json").read_text())["cards"]
+    return names, grp, rarity, features, cards
+
+
+def test_bonus_sheet_rows_follow_the_set_and_use_the_sheet_printing(world):
+    snapshot = _sheet_snapshot(world)
+    entries, failures, index, _ = bab.build(
+        [NEW_SET], world["out"], snapshot, world["model_dir"], bonus_sheets=["sht"]
+    )
+    assert failures == {}
+    names, grp, rarity, with_sheet, cards = _read_bundle(world, NEW_SET)
+    # The set's own rows come first and keep their order.
+    own = [ELLIPSIS, "New Common", "New Paper Only", "New Promo", "New Rare"]
+    assert names == own + [SHEET_CARD, SHEET_OTHER]
+    assert list(cards) == names
+    assert grp[SHEET_CARD] == [401] and grp[SHEET_OTHER] == []
+    assert entries[NEW_SET]["_names_without_grp_ids"] == [
+        ELLIPSIS,
+        "New Paper Only",
+        SHEET_OTHER,
+    ]
+    # The sheet printing is mythic. The newer one elsewhere is uncommon.
+    assert rarity[SHEET_CARD] == 3 and rarity["New Rare"] == 2
+    assert cards[SHEET_CARD]["rarity"] == "mythic"
+    assert cards[SHEET_CARD]["scryfallId"] == "scry-sheet-guest-sht"
+    assert cards["New Rare"]["scryfallId"] == "scry-new-rare-new"
+    assert entries[NEW_SET]["names_source"] == "scryfall+SHT"
+    assert index["sets"][NEW_SET]["cards"] == 7
+    assert index["sets"][NEW_SET]["grp_ids"] == 4
+
+    # Without the option the same snapshot gives the set's own rows, and the
+    # sheet does not change one bit of them.
+    entries, failures, index, _ = bab.build(
+        [NEW_SET], world["out"], snapshot, world["model_dir"]
+    )
+    assert failures == {}
+    names, _, _, without_sheet, _ = _read_bundle(world, NEW_SET)
+    assert names == own
+    assert entries[NEW_SET]["names_source"] == "scryfall"
+    assert with_sheet[: len(own)].tobytes() == without_sheet.tobytes()
+
+
+def test_draft_name_renames_one_row_and_the_overlay_may_use_either_spelling(
+    world, tmp_path
+):
+    snapshot = _sheet_snapshot(world)
+    # The two spellings do not normalize to the same key, so nothing but an
+    # explicit name joins them.
+    assert names_mod.norm_17lands(ELLIPSIS) != names_mod.norm_17lands(ELLIPSIS_DRAFT)
+    draft_names = bab.parse_draft_names([f"{ELLIPSIS} = {ELLIPSIS_DRAFT}"])
+    assert draft_names == {ELLIPSIS: ELLIPSIS_DRAFT}
+
+    path = tmp_path / "ids.json"
+    for overlay_name in (ELLIPSIS_DRAFT, ELLIPSIS):
+        path.write_text(json.dumps({overlay_name: [777]}))
+        entries, failures, _, _ = bab.build(
+            [NEW_SET],
+            world["out"],
+            snapshot,
+            world["model_dir"],
+            arena_ids=bab.load_arena_ids(path),
+            draft_names=draft_names,
+        )
+        assert failures == {}
+        names, grp, _, renamed, cards = _read_bundle(world, NEW_SET)
+        assert names[0] == ELLIPSIS_DRAFT and ELLIPSIS not in names
+        assert grp[ELLIPSIS_DRAFT] == [777] and ELLIPSIS not in grp
+        assert list(cards) == names
+        # The card entry is still the Scryfall printing of the card.
+        assert cards[ELLIPSIS_DRAFT]["scryfallId"] == "scry-ends-here...-new"
+        assert entries[NEW_SET]["_names_without_grp_ids"] == ["New Paper Only"]
+
+    # Without the draft name Arena's spelling reaches no row.
+    path.write_text(json.dumps({ELLIPSIS_DRAFT: [777]}))
+    entries, failures, _, _ = bab.build(
+        [NEW_SET],
+        world["out"],
+        snapshot,
+        world["model_dir"],
+        arena_ids=bab.load_arena_ids(path),
+    )
+    assert failures == {}
+    names, grp, _, plain, _ = _read_bundle(world, NEW_SET)
+    assert names[0] == ELLIPSIS and grp[ELLIPSIS] == []
+    # The rename changes names only.
+    assert renamed.tobytes() == plain.tobytes()
+
+
+def test_bonus_sheet_and_draft_name_are_refused_when_they_cannot_apply(world):
+    snapshot = _sheet_snapshot(world)
+
+    def failure(set_code, **kw):
+        _, failures, _, _ = bab.build(
+            [set_code], world["out"], snapshot, world["model_dir"], **kw
+        )
+        return failures[set_code]
+
+    assert "curated vocab" in failure(SET, bonus_sheets=[SHEET])
+    assert "has no English booster" in failure(NEW_SET, bonus_sheets=["NOPE"])
+    assert "names no row" in failure(NEW_SET, draft_names={"Never Printed": "X"})
+    assert "same name" in failure(NEW_SET, draft_names={ELLIPSIS: "New Common"})
+    for kw in ({"bonus_sheets": [SHEET]}, {"draft_names": {ELLIPSIS: "X"}}):
+        with pytest.raises(bab.BundleError, match="exactly one --set"):
+            bab.build([SET, NEW_SET], world["out"], snapshot, world["model_dir"], **kw)
+
+    assert bab.bonus_sheet_codes(["sht", "SHT", " sds "]) == ["SHT", "SDS"]
+    with pytest.raises(bab.BundleError, match="invalid bonus sheet code"):
+        bab.bonus_sheet_codes(["../sht"])
+    with pytest.raises(bab.BundleError, match="is the set being built"):
+        bab.bonus_sheet_codes(["new"], [NEW_SET])
+    with pytest.raises(bab.BundleError, match="SCRYFALL NAME=DRAFT NAME"):
+        bab.parse_draft_names(["no separator"])
+    with pytest.raises(bab.BundleError, match="two spellings"):
+        bab.parse_draft_names(["A=B", "A=C"])
+    assert bab.parse_draft_names(["A=B", "A=B"]) == {"A": "B"}
+
+
+def test_main_accepts_bonus_sheet_and_draft_name(world, monkeypatch, capsys):
+    monkeypatch.setattr(
+        bab, "resolve_model_dir", lambda tag=None, model_root=None: world["model_dir"]
+    )
+    snapshot = _sheet_snapshot(world)
+    overlay_path = world["out"].parent / "new-arena-ids.json"
+    overlay_path.write_text(json.dumps({ELLIPSIS_DRAFT: [777], SHEET_OTHER: [778]}))
+    argv = [
+        "--set",
+        NEW_SET,
+        "--bonus-sheet",
+        "sht",
+        "--draft-name",
+        f"{ELLIPSIS}={ELLIPSIS_DRAFT}",
+        "--arena-ids",
+        str(overlay_path),
+        "--scryfall",
+        str(snapshot.path),
+        "--out",
+        str(world["out"]),
+    ]
+    assert bab.main(argv) == 0
+    assert "scryfall+SHT" in capsys.readouterr().out
+    names, grp, _, _, _ = _read_bundle(world, NEW_SET)
+    assert names[0] == ELLIPSIS_DRAFT and names[-2:] == [SHEET_CARD, SHEET_OTHER]
+    assert grp[ELLIPSIS_DRAFT] == [777] and grp[SHEET_OTHER] == [778]
+    index = json.loads((world["out"] / "index.json").read_text())
+    assert index["sets"][NEW_SET]["cards"] == 7
+    assert index["sets"][NEW_SET]["grp_ids"] == 6
+
+    assert bab.main(["--set", SET] + argv) == 2
+    assert "exactly one --set" in capsys.readouterr().err
+
+
 def test_all_set_selection_includes_hob_once(monkeypatch):
     monkeypatch.setattr(bab, "curated_sets", lambda: ["AAA", "HOB", "ZZZ"])
     assert bab.selected_sets(["hob", "AAA", "aaa"], include_all=True) == [
@@ -1239,3 +1454,199 @@ def test_helpers_normalize_identity_fields():
     assert bab.snapshot_date("default_cards-2026-08-15.jsonl.gz") == "2026-08-15"
     assert bab.snapshot_date("default_cards-2026-08-15.json") == "2026-08-15"
     assert bab.snapshot_date("all_cards_20260808.json") is None
+
+
+# ---------------------------------------------------------------------------
+# Basic lands for a set without a curated vocab
+
+
+def _basic_land_source(world, tmp_path, width):
+    """A set bundle holding the five basic lands, as BRO's does."""
+    src = tmp_path / "basics" / "SRC"
+    src.mkdir(parents=True)
+    names = ["Source Card", *bab.BASIC_LANDS]
+    rng = np.random.default_rng(7)
+    features = rng.normal(size=(len(names), width)).astype(np.float16)
+    block = next(b for b in world["manifest"]["blocks"] if b["name"] == "rarity")
+    features[:, block["start"] : block["start"] + len(block["columns"])] = 0
+    features[:, block["start"]] = 1  # rarity id 0, as the shipped basics have
+    grp = {"Source Card": [900]}
+    grp.update({n: [910 + i, 920 + i] for i, n in enumerate(bab.BASIC_LANDS)})
+    np.savez(
+        src / "assets.npz",
+        features=features,
+        rarity_ids=np.zeros(len(names), np.uint8),
+        names=np.array(names),
+        grp_ids=json.dumps(grp),
+        manifest_hash=world["manifest"]["content_hash"],
+        picks_per_pack=14,
+        set="SRC",
+        text_missing="[]",
+        built_at="2026-08-15T21:33:20",
+    )
+    cards = {n: {"rarity": "land", "type": f"Basic Land — {n}"} for n in names}
+    (src / "cards.json").write_text(json.dumps({"set": "SRC", "cards": cards}))
+    return src / "assets.npz", features, grp
+
+
+def test_basic_lands_follow_the_rows_of_a_set_without_vocab(world, tmp_path):
+    entries, failures, index, _ = _build(world, [NEW_SET])
+    assert failures == {}
+    own, own_grp, _, own_features, own_cards = _read_bundle(world, NEW_SET)
+    assert not set(bab.BASIC_LANDS) & set(own)
+    source, source_features, source_grp = _basic_land_source(
+        world, tmp_path, own_features.shape[1]
+    )
+
+    entries, failures, index, _ = _build(world, [NEW_SET], basic_lands=source)
+    assert failures == {}
+    names, grp, rarity, features, cards = _read_bundle(world, NEW_SET)
+    assert names == own + list(bab.BASIC_LANDS)
+    # The set's own rows do not change, and each basic is the source's row.
+    assert features[: len(own)].tobytes() == own_features.tobytes()
+    assert features[len(own) :].tobytes() == source_features[1:].tobytes()
+    assert {n: grp[n] for n in bab.BASIC_LANDS} == {
+        n: source_grp[n] for n in bab.BASIC_LANDS
+    }
+    assert all(rarity[n] == 0 for n in bab.BASIC_LANDS)
+    assert {n: cards[n] for n in own} == own_cards
+    assert cards["Forest"] == {"rarity": "land", "type": "Basic Land — Forest"}
+    assert entries[NEW_SET]["names_source"] == "scryfall+basics"
+    assert index["sets"][NEW_SET]["cards"] == len(own) + 5
+    assert index["sets"][NEW_SET]["grp_ids"] == (
+        sum(len(g) for g in own_grp.values()) + 10
+    )
+
+    # A curated vocab keeps its own basic lands. The fixture's lists Plains
+    # only, so the other four are appended and Plains keeps its own row.
+    _, failures, _, _ = _build(world, [SET], basic_lands=source)
+    assert failures == {}
+    names, grp, _, _, _ = _read_bundle(world, SET)
+    assert names.count("Plains") == 1 and grp["Plains"] == [105]
+    assert names[-4:] == ["Forest", "Island", "Mountain", "Swamp"]
+
+
+def test_add_basic_lands_patches_a_bundle_in_place(world, tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        bab, "resolve_model_dir", lambda tag=None, model_root=None: world["model_dir"]
+    )
+    _, failures, _, _ = _build(world, [NEW_SET])
+    assert failures == {}
+    assets = world["out"] / NEW_SET / "assets.npz"
+    with np.load(assets) as z:
+        before = {k: z[k].copy() for k in z.files}
+    cards_path = world["out"] / NEW_SET / "cards.json"
+    cards_before = json.loads(cards_path.read_text())
+    # HOB's cards.json is indented. The patch keeps that layout.
+    cards_path.write_text(json.dumps(cards_before, indent=2, ensure_ascii=False) + "\n")
+    source, _, _ = _basic_land_source(world, tmp_path, before["features"].shape[1])
+    argv = ["--set", NEW_SET, "--add-basic-lands", "--basic-lands", str(source)]
+    argv += ["--out", str(world["out"])]
+
+    assert bab.main(argv) == 0
+    with np.load(assets) as z:
+        after = {k: z[k].copy() for k in z.files}
+    n = len(before["names"])
+    assert list(after) == list(before)
+    assert after["features"][:n].tobytes() == before["features"].tobytes()
+    assert after["rarity_ids"][:n].tobytes() == before["rarity_ids"].tobytes()
+    assert [str(x) for x in after["names"]] == [
+        *(str(x) for x in before["names"]),
+        *bab.BASIC_LANDS,
+    ]
+    for key in ("manifest_hash", "picks_per_pack", "set", "text_missing"):
+        assert after[key] == before[key]
+    # The old Arena id map is a prefix of the new one: no id moved.
+    assert str(after["grp_ids"]).startswith(str(before["grp_ids"])[:-1])
+    cards_text = cards_path.read_text()
+    cards_after = json.loads(cards_text)
+    assert cards_text == json.dumps(cards_after, indent=2, ensure_ascii=False) + "\n"
+    assert {k: cards_after["cards"][k] for k in cards_before["cards"]} == (
+        cards_before["cards"]
+    )
+    assert cards_after["built_at"] == str(after["built_at"])
+    index = json.loads((world["out"] / "index.json").read_text())
+    assert index["sets"][NEW_SET]["cards"] == n + 5
+    assert index["sets"][NEW_SET]["built_at"] == str(after["built_at"])
+
+    # A rebuild with --basic-lands gives the same rows.
+    _, failures, _, _ = _build(world, [NEW_SET], basic_lands=source)
+    assert failures == {}
+    with np.load(assets) as z:
+        rebuilt = {k: z[k].copy() for k in z.files}
+    for key in ("features", "rarity_ids", "names", "grp_ids", "picks_per_pack"):
+        assert rebuilt[key].tobytes() == after[key].tobytes(), key
+
+    # A set that has all five is left alone.
+    stamp = assets.stat().st_mtime_ns
+    assert bab.main(argv) == 0
+    assert assets.stat().st_mtime_ns == stamp
+
+
+def test_basic_land_features_and_refusals(world, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(
+        bab, "resolve_model_dir", lambda tag=None, model_root=None: world["model_dir"]
+    )
+    _, failures, _, _ = _build(world, [NEW_SET])
+    assert failures == {}
+    width = _read_bundle(world, NEW_SET)[3].shape[1]
+    source, source_features, _ = _basic_land_source(world, tmp_path, width)
+    manifest = world["manifest"]
+
+    # Feature rows from another file, such as a set's saved forecast features.
+    other = tmp_path / "forecast" / "features.npz"
+    other.parent.mkdir()
+    replaced = source_features[1:] + np.float16(1)
+    block = next(b for b in manifest["blocks"] if b["name"] == "rarity")
+    r0, r1 = block["start"], block["start"] + len(block["columns"])
+    replaced[:, r0:r1] = source_features[1:, r0:r1]
+    np.savez(other, names=np.array(bab.BASIC_LANDS), features=replaced)
+    with pytest.raises(bab.BundleError, match="no feature manifest hash"):
+        bab.load_basic_lands(source, manifest, other)
+    (other.parent / "features_manifest.json").write_text(
+        json.dumps({"feature_manifest_content_hash": manifest["content_hash"]})
+    )
+    basics = bab.load_basic_lands(source, manifest, other)
+    assert np.stack([basics[n]["features"] for n in bab.BASIC_LANDS]).tobytes() == (
+        replaced.tobytes()
+    )
+    # A replacement row of another rarity is refused.
+    wrong = replaced.copy()
+    wrong[0, r0:r1] = 0
+    wrong[0, r0 + 1] = 1
+    np.savez(other, names=np.array(bab.BASIC_LANDS), features=wrong)
+    with pytest.raises(bab.BundleError, match="Forest has another rarity"):
+        bab.load_basic_lands(source, manifest, other)
+
+    out = ["--out", str(world["out"])]
+    assert bab.main(["--set", NEW_SET, "--add-basic-lands", *out]) == 2
+    assert "needs --basic-lands" in capsys.readouterr().err
+    assert bab.main(["--set", NEW_SET, "--basic-land-features", str(other)]) == 2
+    assert "needs --basic-lands" in capsys.readouterr().err
+    argv = ["--set", "NONE", "--add-basic-lands", "--basic-lands", str(source)]
+    assert bab.main(argv + out) == 2
+    assert "no bundle" in capsys.readouterr().err
+
+    # Another manifest, or a source without all five basics, is refused.
+    bad = dict(manifest, content_hash="0" * 64)
+    with pytest.raises(bab.BundleError, match="another feature manifest"):
+        bab.load_basic_lands(source, bad)
+    with np.load(source) as z:
+        partial = {k: z[k] for k in z.files}
+    partial["names"] = np.array(["Source Card", "Forest", "Island", "X", "Y", "Z"])
+    np.savez(source, **partial)
+    with pytest.raises(bab.BundleError, match="no row for Mountain, Plains, Swamp"):
+        bab.load_basic_lands(source, manifest)
+
+    # A basic land's Arena id may not already belong to a set row.
+    basics = {n: dict(basics[n], grp_ids=[201]) for n in bab.BASIC_LANDS}
+    with pytest.raises(bab.BundleError, match="201 \\(New Common\\)"):
+        bab.append_basic_lands(
+            NEW_SET,
+            ["New Common"],
+            np.zeros((1, width), np.float16),
+            np.zeros(1, np.uint8),
+            {"New Common": [201]},
+            {"New Common": {}},
+            basics,
+        )

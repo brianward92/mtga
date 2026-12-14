@@ -1,22 +1,33 @@
 #!/usr/bin/env node
 /**
- * E2E visual harness: drives a complete synthetic Quick Draft through the REAL
- * app — no Arena, no human — and screenshots the overlay at each state.
+ * E2E harness: drives a complete synthetic Quick Draft through the REAL app,
+ * with no Arena and no human, and checks the overlay at each state.
  *
  *   1. Sandbox HOME (fresh prefs / history), an empty fake Player.log, a fake
  *      Arena rect (MTGA_FAKE_ARENA_FILE) and the repo's model bundle.
  *   2. Launch the built app (dist/) with electron + --remote-debugging-port,
  *      connect puppeteer-core over CDP, find the overlay page.
  *   3. Stream tests/e2e/gen-draft-log.mjs output into the fake log with
- *      pacing, waiting for DOM signals at each checkpoint, screenshotting to
- *      tests/e2e/shots/<step>.png. Also drives hover-to-detail (CDP mouse),
- *      the sheet, and calibration through the HUD's interactive controls.
+ *      pacing, waiting for DOM signals at each checkpoint. Also drives
+ *      hover-to-detail (CDP mouse), the sheet, and calibration through the
+ *      HUD's interactive controls.
  *   4. Fails on missing steps or renderer console errors.
  *
+ * Headless (the default) shows nothing: headless-main.cjs, passed with
+ * `electron --require`, keeps every window hidden, transparent and off every
+ * display, with no Dock icon, tray item or focus change. Electron gets a stub
+ * app that starts the real app only through that preload, and the run stops
+ * if the preload has not started it within 5 seconds. The run then also
+ * asserts on the window state the app asked for, the main-process log and the
+ * files written under the sandbox home. At the end, pass or fail, it removes
+ * the LaunchServices records of its Electron clone. --visual shows the overlay
+ * and saves screenshots to tests/e2e/shots/<step>.png for a person to look at.
+ *
  * Usage: npm run e2e [-- --keep-tmp --port 9333 --speed 8]
+ *        npm run e2e:visual [-- --offscreen]
  */
 import { spawn, spawnSync } from 'child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync, existsSync, readFileSync } from 'fs'
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync, existsSync, readFileSync, readdirSync, realpathSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -29,6 +40,8 @@ const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] :
 const PORT = Number(opt('--port', '9333'))
 const SPEED = Number(opt('--speed', '10'))
 const KEEP = args.includes('--keep-tmp')
+const VISUAL = args.includes('--visual')
+const HEADLESS = !VISUAL
 const OUT = opt('--out', join(here, 'shots'))
 mkdirSync(OUT, { recursive: true })
 
@@ -71,16 +84,98 @@ const SIDEBAR_GEOMETRY = { contentAspect: 1512 / 949, leftFraction: 0.74, topFra
 const tmp = mkdtempSync(join(tmpdir(), 'mtga-e2e-'))
 const home = join(tmp, 'home'); mkdirSync(home, { recursive: true })
 const logPath = join(tmp, 'Player.log'); writeFileSync(logPath, '')
-const arenaRect = { x: args.includes('--offscreen') ? 10000 : 0, y: args.includes('--offscreen') ? 10000 : 33, width: 1512, height: 949 }
-const arenaFile = join(tmp, 'arena.json'); writeFileSync(arenaFile, JSON.stringify(arenaRect))
+// Headless always parks the fake Arena window off every display.
+const offscreen = HEADLESS || args.includes('--offscreen')
+const arenaRect = { x: offscreen ? 10000 : 0, y: offscreen ? 10000 : 33, width: 1512, height: 949 }
+const arenaFile = join(tmp, 'arena.json')
+const setArenaRect = rect => writeFileSync(arenaFile, JSON.stringify(rect))
+setArenaRect(arenaRect)
 const fixture = spawnSync('node', [join(here, 'gen-draft-log.mjs'), '--picks', '42', '--seed', '11'], { encoding: 'utf8' }).stdout.split('\n')
 
-const electronBin = join(ROOT, 'node_modules', '.bin', 'electron')
 if (!existsSync(join(ROOT, 'dist', 'main', 'index.js'))) { console.error('build first: npm run build'); process.exit(2) }
-const app = spawn(electronBin, [ROOT, `--remote-debugging-port=${PORT}`], {
-  env: { ...process.env, HOME: home, MTGA_USER_DATA: join(home, 'userData'), MTGA_LOG_PATH: logPath, MTGA_FAKE_ARENA_FILE: arenaFile, MTGA_BUNDLE_DIR: join(ROOT, 'resources', 'draftfm'), MTGA_E2E: '1', ELECTRON_ENABLE_LOGGING: '1' },
-  stdio: ['ignore', 'pipe', 'pipe']
-})
+
+/**
+ * The bare Electron.app registers with macOS as a regular app, with a Dock
+ * icon, before any JavaScript runs. Headless runs a copy-on-write clone of it
+ * in the sandbox, marked LSUIElement like the packaged app, which never gets a
+ * Dock icon. The Electron executable is only linker-signed, so editing
+ * Info.plist leaves its signature valid.
+ */
+let clone = null
+function headlessElectron() {
+  const source = join(ROOT, 'node_modules', 'electron', 'dist', 'Electron.app')
+  const bundle = join(tmp, 'Electron.app')
+  let copy = spawnSync('cp', ['-c', '-R', source, bundle])
+  if (copy.status !== 0) copy = spawnSync('cp', ['-R', source, bundle])
+  const plist = join(bundle, 'Contents', 'Info.plist')
+  spawnSync('/usr/libexec/PlistBuddy', ['-c', 'Delete :LSUIElement', plist])
+  spawnSync('/usr/libexec/PlistBuddy', ['-c', 'Add :LSUIElement bool true', plist])
+  const check = spawnSync('/usr/libexec/PlistBuddy', ['-c', 'Print :LSUIElement', plist], { encoding: 'utf8' })
+  if (copy.status !== 0 || check.stdout.trim() !== 'true') {
+    console.error('could not prepare a UI-element copy of Electron.app for the headless run')
+    rmSync(tmp, { recursive: true, force: true })
+    process.exit(2)
+  }
+  clone = bundle
+  return join(bundle, 'Contents', 'MacOS', 'Electron')
+}
+
+/**
+ * macOS keeps a LaunchServices record of each app bundle that runs, and the
+ * record stays after the bundle is deleted. The clone and its GPU helper both
+ * get one. Remove the records of the clone and of every helper app in it.
+ */
+const LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'
+function unregisterClone() {
+  if (!clone || !existsSync(clone)) return
+  const frameworks = join(clone, 'Contents', 'Frameworks')
+  const helpers = readdirSync(frameworks).filter(name => name.endsWith('.app')).map(name => join(frameworks, name))
+  for (const bundle of [clone, ...helpers]) {
+    const result = spawnSync(LSREGISTER, ['-u', realpathSync(bundle)], { encoding: 'utf8' })
+    const output = `${result.error ?? ''}${result.stdout ?? ''}${result.stderr ?? ''}`.trim()
+    // -10814 means the bundle had no record, as for a helper that never ran.
+    if (result.status !== 0 && !output.includes('-10814')) console.error(`  lsregister -u ${bundle}: ${output}`)
+  }
+}
+
+/**
+ * The stub app Electron loads in a headless run. Its main script starts the
+ * real app through headless-main.cjs, and exits at once when that preload did
+ * not load. So no app code can run without the preload, and no window or
+ * menu-bar item can appear. Electron takes the app name and version from this
+ * package.json, so they are the real app's.
+ */
+function headlessGate() {
+  const gate = join(tmp, 'gate')
+  mkdirSync(gate)
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+  writeFileSync(join(gate, 'package.json'), JSON.stringify({ ...pkg, main: 'gate.cjs' }, null, 1))
+  writeFileSync(join(gate, 'gate.cjs'), [
+    "'use strict'",
+    "if (typeof globalThis.__mtgaE2eStartApp === 'function') globalThis.__mtgaE2eStartApp()",
+    'else process.exit(78)',
+    ''
+  ].join('\n'))
+  return gate
+}
+
+const electronBin = HEADLESS ? headlessElectron() : join(ROOT, 'node_modules', '.bin', 'electron')
+const userData = join(home, 'userData')
+const headlessLog = join(tmp, 'headless.jsonl')
+const stateFile = join(home, 'state.json')
+const env = { ...process.env, HOME: home, MTGA_USER_DATA: userData, MTGA_LOG_PATH: logPath, MTGA_FAKE_ARENA_FILE: arenaFile, MTGA_BUNDLE_DIR: join(ROOT, 'resources', 'draftfm'), MTGA_E2E: '1', ELECTRON_ENABLE_LOGGING: '1' }
+const electronArgs = [HEADLESS ? headlessGate() : ROOT, `--remote-debugging-port=${PORT}`]
+if (HEADLESS) {
+  Object.assign(env, { MTGA_E2E_HEADLESS_LOG: headlessLog, MTGA_E2E_APP_ROOT: ROOT, MTGA_STATE_FILE: stateFile })
+  // --require must come before the app path. The switches keep a hidden
+  // renderer running at full speed.
+  electronArgs.unshift('--require', join(here, 'headless-main.cjs'))
+  electronArgs.push('--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows')
+}
+console.log(HEADLESS ? 'headless run: no window is shown' : 'visual run: the overlay is shown on screen')
+const app = spawn(electronBin, electronArgs, { env, stdio: ['ignore', 'pipe', 'pipe'] })
+const launchedAt = Date.now()
+console.log('  electron pid', app.pid)
 let mainLog = ''
 app.stdout.on('data', d => { mainLog += d })
 app.stderr.on('data', d => { mainLog += d })
@@ -88,6 +183,59 @@ app.stderr.on('data', d => { mainLog += d })
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const failures = []
 const consoleErrors = []
+
+const running = () => app.exitCode === null && app.signalCode === null
+let appStopped = null
+/** Stops the Electron process this run started and waits for it to exit. */
+function stopApp() {
+  appStopped ??= (async () => {
+    const exited = new Promise(resolve => running() ? app.once('exit', resolve) : resolve())
+    app.kill('SIGTERM')
+    if (!await Promise.race([exited.then(() => true), sleep(5000).then(() => false)])) {
+      app.kill('SIGKILL')
+      await Promise.race([exited, sleep(2000)])
+    }
+    await sleep(200)
+  })()
+  return appStopped
+}
+
+let sandboxRemoved = false
+/** Removes the clone's LaunchServices records, then the sandbox unless --keep-tmp. */
+function removeSandbox() {
+  if (sandboxRemoved) return
+  sandboxRemoved = true
+  if (HEADLESS) unregisterClone()
+  if (!KEEP) rmSync(tmp, { recursive: true, force: true })
+}
+
+// An interrupted run cleans up too. A second Ctrl-C exits at once.
+for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
+  process.once(signal, async () => {
+    console.error(`  ${signal}: stopping the app and removing the sandbox`)
+    await stopApp()
+    removeSandbox()
+    process.exit(code)
+  })
+}
+
+/**
+ * Headless: the app starts only when headless-main.cjs runs it from the stub
+ * app. Wait for its 'app-start' record. Otherwise the run stops here, before
+ * any app code has run.
+ */
+const START_TIMEOUT = 5000
+async function waitForAppStart() {
+  const started = () => existsSync(headlessLog) && readFileSync(headlessLog, 'utf8').includes('"ev":"app-start"')
+  while (Date.now() - launchedAt < START_TIMEOUT && running()) {
+    if (started()) return Date.now() - launchedAt
+    await sleep(25)
+  }
+  if (started()) return Date.now() - launchedAt
+  const how = running() ? `no app-start record after ${START_TIMEOUT} ms` : `Electron exited with ${app.exitCode ?? app.signalCode}`
+  const failed = existsSync(headlessLog) ? readFileSync(headlessLog, 'utf8').split('\n').find(line => line.includes('"ev":"preload-failed"')) : null
+  throw new Error(`headless-main.cjs did not start the app (${how})${failed ? `: ${failed}` : ''}. The app code never ran.`)
+}
 
 async function connect() {
   for (let i = 0; i < 60; i++) {
@@ -102,9 +250,169 @@ async function connect() {
   throw new Error('could not connect to the app over CDP')
 }
 
+// A checkpoint record of what a person would look for in the picture.
+async function checkpointState(page) {
+  return page.evaluate(S => {
+    const rect = sel => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null }
+    const text = sel => document.querySelector(sel)?.textContent?.trim().replace(/\s+/g, ' ') ?? null
+    return {
+      visibilityState: document.visibilityState,
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      railClasses: document.querySelector(S.rail)?.className ?? null,
+      hudClasses: document.querySelector(S.hud)?.className ?? null,
+      rail: rect(S.rail),
+      cells: document.querySelectorAll(S.cell).length,
+      scoredCells: document.querySelectorAll(S.chipScored).length,
+      rank: text(S.hudRank),
+      runners: [...document.querySelectorAll(S.hudRunners)].filter(r => !r.hidden).map(r => r.textContent.trim().replace(/\s+/g, ' ')),
+      provenance: text(S.hudProvenance),
+      rating: text(S.sheetRating),
+      calibrating: !!document.querySelector(S.calPanel),
+      guide: text('.guide-overview')
+    }
+  }, SEL)
+}
+
+// Headless: page screenshots are kept only while they can be captured from
+// the hidden window. The first capture that fails or stalls turns them off.
+let screenshots = true
 async function shot(page, name) {
+  if (HEADLESS) {
+    const state = await checkpointState(page)
+    writeFileSync(join(OUT, `${name}.json`), JSON.stringify({ ...state, window: overlayWindowState() }, null, 1) + '\n')
+    if (screenshots) {
+      const capture = page.screenshot({ path: join(OUT, `${name}.png`), omitBackground: false }).then(() => true, () => false)
+      screenshots = await Promise.race([capture, sleep(5000).then(() => false)])
+      if (!screenshots) console.log('  page screenshots unavailable from the hidden window, checkpoint state only')
+    }
+    console.log('  checkpoint', name, screenshots ? '(json + png)' : '(json)')
+    return
+  }
   await page.screenshot({ path: join(OUT, `${name}.png`), omitBackground: false })
   console.log('  shot', name)
+}
+
+// ---------------------------------------------------------------------------
+// Headless state: records written by headless-main.cjs
+// ---------------------------------------------------------------------------
+
+function headlessRecords() {
+  if (!existsSync(headlessLog)) return []
+  return readFileSync(headlessLog, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line))
+}
+
+/** Latest requested state of the overlay window: visibility, bounds, on-top, click-through. */
+function overlayWindowState() {
+  return headlessRecords().filter(r => 'requested' in r).at(-1) ?? null
+}
+
+const sameRect = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+
+async function expectWindow(label, pred, timeout = 3000) {
+  const t = Date.now()
+  let state = null
+  while (Date.now() - t < timeout) {
+    state = overlayWindowState()
+    if (state && pred(state)) return true
+    await sleep(100)
+  }
+  failures.push(`${label}: ${JSON.stringify(state)}`)
+  console.error('  FAIL', label)
+  return false
+}
+
+const trayMenus = () => headlessRecords().filter(r => r.ev === 'tray-menu').map(r => r.items.map(i => i.label).filter(Boolean))
+
+/** After exit: nothing was shown, focused or put in the Dock, for the whole run. */
+function checkHeadlessRun() {
+  const records = headlessRecords()
+  const fail = message => { failures.push(message); console.error('  FAIL', message) }
+  const of = ev => records.filter(r => r.ev === ev)
+  if (!of('preload').length) return fail('headless preload did not run')
+
+  const created = of('window-created')
+  if (created.length !== 1) fail(`expected one overlay window, got ${created.length}`)
+  for (const w of created) {
+    if (!(w.type === 'panel' && w.transparent && w.frame === false && w.alwaysOnTop && w.focusable === false && w.skipTaskbar)) {
+      fail(`overlay window options: ${JSON.stringify(w)}`)
+    }
+  }
+  for (const ev of ['native-show', 'native-focus', 'bounds-refused', 'app-focus-blocked', 'window-focus-blocked',
+    'window-move-top-blocked', 'dock-show-blocked', 'dock-bounce-blocked', 'shell-blocked', 'clipboard-blocked']) {
+    if (of(ev).length) fail(`${ev} happened ${of(ev).length} time(s): ${JSON.stringify(of(ev)[0])}`)
+  }
+
+  // Native state, sampled every 50 ms in the main process from app ready.
+  const ready = of('ready')[0]
+  if (!ready || ready.dockVisible) fail(`Dock icon at app ready: ${JSON.stringify(ready)}`)
+  const native = of('native')
+  const bad = native.filter(r => r.dockVisible || r.wins.some(w => w.nativeVisible || w.focused || w.onDisplay || w.nativeOpacity !== 0))
+  if (!native.length) fail('no native window samples')
+  if (bad.length) fail(`native window state broke headless: ${JSON.stringify(bad[0])}`)
+  const counts = of('counts').at(-1)
+  if (!counts || counts.samples < 100 || counts.nativeVisible || counts.focused || counts.dockVisible || counts.onDisplay) {
+    fail(`native sample counts: ${JSON.stringify(counts)}`)
+  }
+
+  // The app's other surfaces, captured instead of shown.
+  if (of('tray-created').length !== 1) fail(`expected one tray item, got ${of('tray-created').length}`)
+  const shortcuts = of('shortcut-registered').map(r => r.accelerator).sort()
+  if (JSON.stringify(shortcuts) !== JSON.stringify(['CommandOrControl+Shift+B', 'CommandOrControl+Shift+O'])) {
+    fail(`global shortcuts: ${JSON.stringify(shortcuts)}`)
+  }
+  const transitions = records.filter(r => /^(show-inactive|show|hide)-requested$/.test(r.ev)).length
+
+  // No network: only card art was asked for, and it got the local placeholder.
+  const art = of('network-stubbed')
+  const artUrl = /^https:\/\/cards\.scryfall\.io\/normal\/front\/[0-9a-f]\/[0-9a-f]\/[0-9a-f-]+\.jpg(\?\d+)?$/
+  if (!art.length) fail('no card art was requested')
+  if (art.some(r => !artUrl.test(r.url))) fail(`unexpected card art URL: ${art.find(r => !artUrl.test(r.url)).url}`)
+  if (of('network-blocked').length) fail(`blocked web requests: ${JSON.stringify(of('network-blocked').map(r => r.url))}`)
+
+  checkMainLog(fail)
+  checkSandboxFiles(fail)
+  console.log(`  headless: ${counts?.samples ?? 0} native samples (visible ${counts?.nativeVisible}, focused ${counts?.focused}, ` +
+    `Dock ${counts?.dockVisible}, on a display ${counts?.onDisplay}), ${transitions} show/hide requests, ${art.length} art requests stubbed`)
+}
+
+/** The main-process log has the expected milestones and no error lines. */
+function checkMainLog(fail) {
+  const lines = mainLog.split('\n')
+  const expected = [
+    /^\[Watcher\] replay complete, tailing live$/,
+    /^\[Bundle\] DSK: /,
+    /^\[Model\] DSK: /,
+    /^\[Bundle\] FRA: /,
+    /^\[Model\] FRA: /,
+    /^\[LogArchive\] kept \d+ Arena log/
+  ]
+  for (const pattern of expected) if (!lines.some(line => pattern.test(line))) fail(`main log lacks ${pattern}`)
+  const errors = lines.filter(line =>
+    /^\[(Main|Overlay|IPC|History|LoginItem)\]/.test(line) || /:(ERROR|FATAL):/.test(line) ||
+    /unhandled rejection|uncaught exception|Uncaught|TypeError|ReferenceError/i.test(line))
+  if (errors.length) fail(`main log error lines:\n${errors.join('\n')}`)
+}
+
+/** Files the app wrote under the sandbox home. */
+function checkSandboxFiles(fail) {
+  const readJson = file => { try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return null } }
+  const prefs = readJson(join(home, '.mtga-tracker', 'prefs.json'))
+  if (!prefs || prefs.hud !== true || prefs.draftSidebarSide !== 'right' || prefs.deckbuildingSide !== 'right') {
+    fail(`prefs.json after Move twice and toggle: ${JSON.stringify(prefs && { hud: prefs.hud, draftSidebarSide: prefs.draftSidebarSide, deckbuildingSide: prefs.deckbuildingSide })}`)
+  }
+  const historyFile = join(userData, 'draft-history.jsonl')
+  const history = existsSync(historyFile) ? readFileSync(historyFile, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : []
+  const picks = history.filter(ev => ev.type === 'pick')
+  if (picks.length !== 42) fail(`draft history holds ${picks.length} picks, expected 42 (${history.length} events)`)
+  const cache = existsSync(join(userData, 'model-cache')) ? readdirSync(join(userData, 'model-cache')) : []
+  if (!cache.some(name => /^p1p1-.+-DSK-.+-[0-9a-f]{16}\.json$/.test(name))) fail(`no DSK grade curve in model-cache: ${JSON.stringify(cache)}`)
+  const archive = existsSync(join(userData, 'arena-logs')) ? readdirSync(join(userData, 'arena-logs')) : []
+  if (!archive.some(name => name.endsWith('.log'))) fail('no Arena log archived under userData/arena-logs')
+  const mirror = readJson(stateFile)
+  if (!mirror || mirror.phase !== 'complete' || !sameRect(mirror.arena, arenaRect) || mirror.pool?.length !== 90 ||
+    mirror.deckEditing?.status !== 'saved' || mirror.deckEditing.total !== 40) {
+    fail(`state mirror at exit: ${JSON.stringify(mirror && { phase: mirror.phase, arena: mirror.arena, pool: mirror.pool?.length, deckEditing: mirror.deckEditing && { status: mirror.deckEditing.status, total: mirror.deckEditing.total } })}`)
+  }
 }
 
 async function waitFor(page, fn, label, timeout = 8000) {
@@ -365,7 +673,13 @@ async function feedUntil(pred) {
 
 const nthPickNext = (n) => { let seen = 0; return l => (l.includes('"DraftStatus\\":\\"PickNext') && ++seen === n) }
 
+let appStarted = !HEADLESS
 try {
+  if (HEADLESS) {
+    const ms = await waitForAppStart()
+    appStarted = true
+    console.log(`  headless-main.cjs started the app ${ms} ms after launch`)
+  }
   const { browser, page } = await connect()
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()) })
   page.on('pageerror', e => consoleErrors.push(String(e)))
@@ -393,6 +707,17 @@ try {
       !!badges && !visible(S.badges) && !!sheet && !sheet.classList.contains('open') &&
       !visible(S.sheetRoot) && !document.querySelector(S.sheet)
   }, 'idle renders only the click-through top-right pill')
+  if (HEADLESS) {
+    await expectWindow('idle overlay is asked to show over the fake Arena rect, floating on top and click-through with forwarding',
+      s => s.requested && sameRect(s.bounds, arenaRect) && s.alwaysOnTop?.flag === true && s.alwaysOnTop.level === 'floating' &&
+        s.ignore?.ignore === true && s.ignore.forward === true)
+    const moved = { ...arenaRect, x: arenaRect.x + 400, y: arenaRect.y + 200 }
+    setArenaRect(moved)
+    await expectWindow('overlay bounds follow a moved Arena window', s => s.requested && sameRect(s.bounds, moved), 4000)
+    setArenaRect(arenaRect)
+    await expectWindow('overlay bounds follow Arena back', s => s.requested && sameRect(s.bounds, arenaRect), 4000)
+    await waitFor(page, () => window.innerWidth === 1512 && window.innerHeight === 949, 'renderer viewport equals the Arena rect')
+  }
   await shot(page, '00-idle')
 
   await feedUntil(nthPickNext(1))
@@ -499,6 +824,7 @@ try {
       !sheet.classList.contains('yield') && Math.abs(Number.parseFloat(style.opacity) - 1) < 0.005 &&
       style.pointerEvents === 'auto'
   }, '400ms sidebar dwell never fades, yields, or releases pointer ownership')
+  if (HEADLESS) await expectWindow('pointer on the sidebar makes the overlay take clicks', s => s.ignore?.ignore === false)
 
   // Clean test-only injection proves the production path: an Arena preview
   // leaves the sidebar opaque, while badge lifting stays intact.
@@ -613,9 +939,19 @@ try {
   await page.click(SEL.hudDismiss)
   const hiddenPool = await page.evaluate(async () => (await window.overlay.getState()).pool.length)
   if (hiddenPool !== completedPool) failures.push('hiding cleared the completed pool')
+  if (HEADLESS) {
+    await expectWindow('Hide asks to hide the overlay window', s => !s.requested)
+    const menu = trayMenus().at(-1) ?? []
+    if (!menu.includes('Show Overlay')) failures.push(`tray menu offers Show Overlay after Hide: ${JSON.stringify(menu)}`)
+  }
   await page.evaluate(() => window.overlay.action('toggle-overlay'))
   await waitFor(page, () => document.querySelector('#draftRail')?.classList.contains('open') &&
     !!document.querySelector('.deck-guide'), 'toggle restores completion advice', 3000)
+  if (HEADLESS) {
+    await expectWindow('toggle asks to show the overlay window again at the Arena rect', s => s.requested && sameRect(s.bounds, arenaRect))
+    const menu = trayMenus().at(-1) ?? []
+    if (!menu.includes('Hide Overlay')) failures.push(`tray menu offers Hide Overlay after toggle: ${JSON.stringify(menu)}`)
+  }
 
   // Real FRA ids in a synthetic 90-card sealed pool, delivered through the
   // same log watcher/parser/model path as a joined Arena event.
@@ -703,15 +1039,31 @@ try {
   }, 'an identical resubmission restores saved verification after edits')
   const resavedCounts = await page.evaluate(async () => (await window.overlay.getState()).deckEditing.counts)
   if (JSON.stringify(resavedCounts) !== JSON.stringify(savedCounts)) failures.push('identical resubmission did not restore every saved copy')
+  if (HEADLESS) {
+    const resized = { x: arenaRect.x, y: arenaRect.y, width: 1280, height: 800 }
+    setArenaRect(resized)
+    // The last scene is Home, so the app keeps the overlay hidden here. Its
+    // bounds and the renderer's viewport still follow Arena.
+    await expectWindow('overlay bounds follow a resized Arena window', s => sameRect(s.bounds, resized), 4000)
+    await waitFor(page, () => window.innerWidth === 1280 && window.innerHeight === 800, 'renderer viewport follows the resized window', 4000)
+    setArenaRect(arenaRect)
+    await expectWindow('overlay bounds follow Arena back to its first size', s => sameRect(s.bounds, arenaRect), 4000)
+  }
   await browser.disconnect()
 } catch (err) {
   failures.push(String(err))
 } finally {
-  app.kill('SIGTERM')
-  await sleep(500)
-  writeFileSync(join(OUT, 'console_main.log'), mainLog)
-  writeFileSync(join(OUT, 'console_renderer.log'), consoleErrors.join('\n'))
-  if (!KEEP) rmSync(tmp, { recursive: true, force: true })
+  await stopApp()
+  try {
+    writeFileSync(join(OUT, 'console_main.log'), mainLog)
+    writeFileSync(join(OUT, 'console_renderer.log'), consoleErrors.join('\n'))
+    if (HEADLESS) {
+      writeFileSync(join(OUT, 'headless.jsonl'), existsSync(headlessLog) ? readFileSync(headlessLog) : '')
+      if (appStarted) checkHeadlessRun()
+    }
+  } finally {
+    removeSandbox()
+  }
 }
 if (consoleErrors.length) { console.error('renderer console errors:\n' + consoleErrors.join('\n')); failures.push('renderer console errors') }
 if (failures.length) { console.error('E2E FAILED:\n - ' + failures.join('\n - ')); process.exit(1) }

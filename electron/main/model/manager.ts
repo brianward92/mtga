@@ -3,7 +3,8 @@
  * per-set P1P1 curve for percentile grades (computed once, cached on disk),
  * and a status the UI can show. All local — no network.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { createHash } from 'crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { DraftFM, type CardScore } from './draftfm'
 import { findBundleRoot, readBundleIndex, loadSetBundle, type BundleIndex, type SetBundle } from '../data/bundle'
@@ -42,6 +43,11 @@ interface Loaded {
   p1p1ByGrp: Map<number, number>
   /** grpId -> asset row */
   rowByGrp: Map<number, number>
+}
+
+/** First 16 hex digits of the sha256 of a set's assets.npz: its curve cache key. */
+export function assetsDigest(assetsPath: string): string {
+  return createHash('sha256').update(readFileSync(assetsPath)).digest('hex').slice(0, 16)
 }
 
 /** Loads and caches the one local DraftFM scorer needed by the live draft. */
@@ -128,7 +134,7 @@ export class ModelManager {
       try {
         const old = this.loaded
         const model = await DraftFM.load(this.index!.modelDir, set, format, bundle.assetsPath, this.root!)
-        const curveInfo = await this.curveFor(model, set, format)
+        const curveInfo = await this.curveFor(model, set, format, assetsDigest(bundle.assetsPath))
         this.loaded = { key, model, curve: curveInfo.curve, p1p1ByGrp: curveInfo.byGrp, rowByGrp: new Map(model.grpRows()) }
         this.lastError = null
         this.failedKey = null
@@ -156,16 +162,19 @@ export class ModelManager {
 
   /**
    * P1P1 curve: every card in the set scored at pack 1 pick 1 with an empty
-   * pool (the paper's forecast recipe). Cached per (model tag, set, format).
+   * pool (the paper's forecast recipe). Cached per (model tag, set, format,
+   * assets digest).
    */
-  private async curveFor(model: DraftFM, set: string, format: string): Promise<{ curve: Float32Array; byGrp: Map<number, number> }> {
+  private async curveFor(model: DraftFM, set: string, format: string, digest: string): Promise<{ curve: Float32Array; byGrp: Map<number, number> }> {
     const tag = this.index!.modelTag
-    // The assets' manifest hash belongs in the key. Rebuilding a set's assets
-    // reorders its rows, and the only check below is on row COUNT — so a
-    // rebuild with the same number of cards silently regraded every card in
-    // the set from the previous build's row order, with no error.
-    const build = (model.manifestHash ?? 'nohash').slice(0, 12)
-    const file = join(this.cacheDir, `p1p1-${tag}-${set}-${format}-${build}.json`)
+    // The key holds a digest of the set's assets.npz, so any change to the
+    // bundle computes a new curve. The feature manifest hash used before is
+    // the same for every build under one model: ECL's picks-per-pack fix kept
+    // its 293 rows, and the only other check is on row COUNT, so 0.2.0's curve
+    // would have been reused.
+    const prefix = `p1p1-${tag}-${set}-${format}-`
+    const name = `${prefix}${digest}.json`
+    const file = join(this.cacheDir, name)
     let logits: number[] | null = null
     if (existsSync(file)) {
       try { logits = JSON.parse(readFileSync(file, 'utf8')) as number[] } catch { logits = null }
@@ -173,7 +182,14 @@ export class ModelManager {
     if (!logits || logits.length !== model.setSize) {
       const raw = await model.setLogits([], 0, 0)
       logits = Array.from(raw)
-      try { mkdirSync(this.cacheDir, { recursive: true }); writeFileSync(file, JSON.stringify(logits)) } catch { /* cache is best-effort */ }
+      try {
+        mkdirSync(this.cacheDir, { recursive: true })
+        writeFileSync(file, JSON.stringify(logits))
+        // Curves of earlier builds of this set can never be read again.
+        for (const old of readdirSync(this.cacheDir)) {
+          if (old !== name && old.startsWith(prefix) && /^[0-9a-f]+\.json$/.test(old.slice(prefix.length))) unlinkSync(join(this.cacheDir, old))
+        }
+      } catch { /* cache is best-effort */ }
     }
     const byGrp = new Map<number, number>()
     for (const [grpId, row] of model.grpRows()) byGrp.set(grpId, logits[row])

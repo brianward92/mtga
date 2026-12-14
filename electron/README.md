@@ -74,8 +74,11 @@ pool from its course listing.
 ## Visual checkpoints
 
 The strict E2E run produces the canonical UI screenshots below from an
-isolated synthetic 42-pick DSK draft. PNGs are test artifacts rather than
-checked-in product assets; generate them with `npm run build && npm run e2e`.
+isolated synthetic 42-pick DSK draft. PNGs are test artifacts, not checked-in
+product assets. Generate them with `npm run build && npm run e2e`. That run is
+headless: nothing appears on screen, and it saves the PNGs from the hidden
+window together with a JSON record of each checked state. To watch the overlay
+during the run, use `npm run e2e:visual`.
 
 | Screenshot | What it verifies |
 | --- | --- |
@@ -89,7 +92,7 @@ The complete checkpoint list and harness controls live in
 
 ## Requirements
 
-- macOS 14+ (Apple silicon build), MTG Arena with **Detailed Logs** enabled
+- macOS 14 or later on Apple silicon, MTG Arena with **Detailed Logs** enabled
   (Options → Account → Detailed Logs (Plugin Support)).
 - Live deck tracking and optional **Precise layering** need Screen Recording.
   The draft recommendations and log-based saved-deck verification work without
@@ -130,7 +133,8 @@ sets/<SET>/cards.json    # name-keyed identity: rarity, colours, cost, value, ty
 Inference is `main/model/draftfm.ts` (onnxruntime-node), a bit-for-bit port
 of `mtga/models/draftfm.py` (`tests/draftfm.test.ts` checks against Python
 reference fixtures). Set-relative grades come from scoring the whole set at
-P1P1 with an empty pool once per set (cached under the app's userData).
+P1P1 with an empty pool once per set build (cached under the app's userData,
+keyed by a digest of the set's `assets.npz`).
 
 Set bundles use one external card-data source: a dated raw Scryfall
 `default_cards` bulk snapshot. Scryfall `arena_id` values supply Arena grpId
@@ -186,7 +190,8 @@ resources/draftfm/  bundled model + set bundles
 - `~/.mtga-tracker/prefs.json` — toggles + grid calibrations
 - `~/Library/Application Support/mtga-tracker/draft-history.jsonl` — your picks
   and what the model recommended
-- `~/Library/Application Support/mtga-tracker/model-cache/` — P1P1 curves
+- `~/Library/Application Support/mtga-tracker/model-cache/` — P1P1 curves, one
+  file per set build. A new build of a set replaces its file.
 
 Set `MTGA_LOG_PATH` to replay a different log; `MTGA_FAKE_ARENA_FILE` (JSON
 rect) fakes the Arena window; `MTGA_BUNDLE_DIR` points at another bundle.

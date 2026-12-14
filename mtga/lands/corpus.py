@@ -130,11 +130,15 @@ CORPUS = {  # release order — this ordering IS the scaling-curve ordering
         p1p1_missing=True,
         bonus_sheets=("TLE",),
     ),
+    # ECL packs hold 13 cards. The public PremierDraft file has pick_number 0
+    # to 12 and 12 cards at pick 1 (P1P1 is missing). The curated shard took
+    # its picks per pack from the data, so the model trained with 13 too.
     "ECL": SetSpec(
         "ECL",
         ("PremierDraft", "TradDraft"),
         "modern",
         p1p1_missing=True,
+        picks_per_pack=13,
         bonus_sheets=("SPG",),
     ),
     "TMT": SetSpec(

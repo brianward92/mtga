@@ -29,7 +29,9 @@ describe('set bundle', () => {
     const m = new ModelManager(mkdtempSync(join(tmpdir(), 'fra-p1p1-')), ROOT)
     const bundle = m.bundleFor('FRA')!
     expect(m.hasSet('FRA')).toBe(true)
-    expect(bundle.names).toHaveLength(290)
+    // 290 cards of the set and its Special Guests, then the five basic lands.
+    expect(bundle.names).toHaveLength(295)
+    expect(bundle.names.slice(290)).toEqual(['Forest', 'Island', 'Mountain', 'Plains', 'Swamp'])
     expect(bundle.cards.get(106225)?.name).toBe('Emrakul, the Exigent Doom')
     expect(bundle.cards.get(106261)?.name).toBe('Plan for All Outcomes')
     expect(bundle.cards.get(106566)?.name).toBe('Eye of Ugin')

@@ -9,7 +9,7 @@ release. Commands run from `electron/`.
 npm test              # unit, pure-render and integration tests
 npm run typecheck     # TypeScript without emitting files
 npm run build         # native helper (on macOS) plus main/preload/renderer bundles
-npm run e2e           # source E2E against the built dist/ (see below)
+npm run e2e           # headless source E2E against the built dist/ (see below)
 ```
 
 `npm run build` writes the source build under `dist/` and rebuilds
@@ -35,14 +35,19 @@ npm run e2e
 
 It launches the local `dist/` app with an isolated temporary home, a fake
 1512×949 Arena window, a synthetic 42-pick DSK Quick Draft, and the repository
-model bundle. A temporary overlay appears during the run. It does not touch
-the installed app. Use `npm run e2e -- --offscreen` to keep the test window
-off the desktop while retaining screenshots and assertions.
+model bundle. It does not touch the installed app. The run is headless: no
+window, Dock icon or menu-bar item appears, focus does not move, and no
+network is used. It also checks the window state the app asks for, the
+main-process log and the files the app writes. `npm run e2e:visual` shows the
+overlay on screen instead, and `npm run e2e:visual -- --offscreen` places it
+outside the visible desktop.
 
 By default, artifacts go to `tests/e2e/shots/`:
 
 - `00-idle.png` … `10-sealed-alternative.png` (see the
   [E2E harness reference](../tests/e2e/README.md) for what each proves)
+- in headless runs, `00-idle.json` … `10-sealed-alternative.json` and
+  `headless.jsonl`
 - `console_main.log` and `console_renderer.log`
 
 The logs are written even when the run fails. Renderer console errors fail the
@@ -57,8 +62,9 @@ npm run e2e -- --keep-tmp --port 9334 --speed 8 --out /tmp/mtga-e2e-shots
 | `--keep-tmp` | Preserve the isolated home, fake log, and fake Arena file. |
 | `--port PORT` | Chrome DevTools Protocol port; default `9333`. |
 | `--speed N` | Pause briefly after every `N` streamed log lines; default `10`. |
-| `--out PATH` | Screenshot and console-log directory; default `tests/e2e/shots`. |
-| `--offscreen` | Place the fake Arena window outside the visible desktop. |
+| `--out PATH` | Output directory, default `tests/e2e/shots`. |
+| `--visual` | Show the overlay on screen. `npm run e2e:visual` passes it. |
+| `--offscreen` | Place the fake Arena window outside the visible desktop in the visual run. Headless always does. |
 
 ## Environment seams
 

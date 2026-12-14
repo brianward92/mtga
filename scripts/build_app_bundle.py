@@ -40,9 +40,29 @@ Arena-id data ships in the repository. A complete, explicit JSON
 name-to-grpIds mapping may be supplied with --arena-ids for a set whose
 Scryfall ids have not landed yet.
 
+A set with no curated vocab can name a bonus sheet with --bonus-sheet CODE.
+The sheet's cards become rows after the set's own rows. Each takes its
+features and its cards.json entry from the sheet's printing.
+--draft-name 'SCRYFALL NAME=DRAFT NAME' writes one row under the spelling the
+draft data and Arena use. The --arena-ids file may use either spelling. Both
+options need exactly one --set.
+
+A set with no curated vocab has no basic lands of its own. --basic-lands
+ASSETS appends the five basic lands of another set bundle (features, rarity,
+Arena ids, card entries) after the other rows, as the evaluator adds them
+(scripts/eval_set_model.py --basic-assets). --basic-land-features NPZ takes
+the five feature rows from another file built against the same manifest.
+--add-basic-lands appends them to a set's existing bundle in place, keeping
+every existing row, and reads no Scryfall snapshot.
+
   build_app_bundle.py --set DSK
   build_app_bundle.py --all --fetch
   build_app_bundle.py --set MSH --scryfall /tmp/default_cards-2026-08-15.jsonl.gz
+  build_app_bundle.py --set TRK --bonus-sheet SDS --arena-ids ids.json \\
+      --draft-name 'All Good Things...=All Good Things . . .' \\
+      --basic-lands electron/resources/draftfm/sets/BRO/assets.npz
+  build_app_bundle.py --set HOB --add-basic-lands \\
+      --basic-lands electron/resources/draftfm/sets/BRO/assets.npz
 """
 
 import argparse
@@ -65,6 +85,7 @@ DEFAULT_OUT = REPO_ROOT / "electron" / "resources" / "draftfm" / "sets"
 MODEL_ROOT = REPO_ROOT / "electron" / "resources" / "draftfm" / "model"
 BULK_TYPE = "default_cards"
 ALL_EXTRA_SETS = ("HOB",)
+BASIC_LANDS = ("Forest", "Island", "Mountain", "Plains", "Swamp")
 SET_CODE_RE = re.compile(r"^[A-Z0-9]+$")
 SNAPSHOT_RE = re.compile(
     r"^default_cards-(\d{4}-\d{2}-\d{2})\.(jsonl\.gz|jsonl|json\.gz|json)$"
@@ -164,7 +185,90 @@ def create_parser():
         help="optional JSON object mapping card names to non-empty grpId arrays; "
         "nothing is loaded implicitly",
     )
+    parser.add_argument(
+        "--bonus-sheet",
+        action="append",
+        dest="bonus_sheets",
+        default=[],
+        metavar="CODE",
+        help="Scryfall set code of a bonus sheet dealt in the set's packs "
+        "(repeatable). Its cards become rows after the set's own rows. Needs "
+        "exactly one --set, and that set must have no curated vocab",
+    )
+    parser.add_argument(
+        "--draft-name",
+        action="append",
+        dest="draft_names",
+        default=[],
+        metavar="'SCRYFALL NAME=DRAFT NAME'",
+        help="write one row under the spelling the draft data and Arena use "
+        "(repeatable). Needs exactly one --set",
+    )
+    parser.add_argument(
+        "--basic-lands",
+        default=None,
+        metavar="ASSETS",
+        help="a set bundle's assets.npz (cards.json beside it) whose five basic "
+        "lands are appended, with their Arena ids and card entries, to a set "
+        "that lacks them. The evaluator adds the same rows "
+        "(eval_set_model.py --basic-assets)",
+    )
+    parser.add_argument(
+        "--basic-land-features",
+        default=None,
+        metavar="NPZ",
+        help="take the five basic-land feature rows from this file (names and "
+        "features, same feature manifest) instead of --basic-lands",
+    )
+    parser.add_argument(
+        "--add-basic-lands",
+        action="store_true",
+        help="append the basic lands of --basic-lands to each --set's existing "
+        "bundle instead of rebuilding it. Existing rows are kept as they are, "
+        "and no Scryfall snapshot is read",
+    )
     return parser
+
+
+def bonus_sheet_codes(raw, set_codes=()):
+    """Normalize and dedupe --bonus-sheet codes."""
+    result = []
+    for value in raw or ():
+        code = str(value).strip().upper()
+        if not SET_CODE_RE.fullmatch(code):
+            raise BundleError(
+                f"invalid bonus sheet code {value!r}; expected only ASCII "
+                "letters and digits"
+            )
+        if code in set_codes:
+            raise BundleError(f"bonus sheet {code} is the set being built")
+        if code not in result:
+            result.append(code)
+    return result
+
+
+def parse_draft_names(texts):
+    """['SCRYFALL NAME=DRAFT NAME', ...] -> {Scryfall name: draft name}."""
+    result = {}
+    for text in texts or ():
+        scryfall_name, _, draft_name = (part.strip() for part in text.partition("="))
+        if not (scryfall_name and draft_name):
+            raise BundleError(
+                f"--draft-name wants 'SCRYFALL NAME=DRAFT NAME', got {text!r}"
+            )
+        if scryfall_name in result and result[scryfall_name] != draft_name:
+            raise BundleError(f"--draft-name gives {scryfall_name!r} two spellings")
+        result[scryfall_name] = draft_name
+    return result
+
+
+def require_one_set(set_codes, bonus_sheets, draft_names):
+    """A bonus sheet and a draft spelling describe one set, so refuse more."""
+    if (bonus_sheets or draft_names) and len(set_codes) != 1:
+        raise BundleError(
+            "--bonus-sheet and --draft-name describe one set; pass exactly one "
+            f"--set (got {len(set_codes)})"
+        )
 
 
 def load_arena_ids(path):
@@ -461,11 +565,11 @@ class Snapshot:
                 return hits, kind
         return [], None
 
-    def arena_ids(self, name, set_code):
+    def arena_ids(self, name, set_code, bonus_sheets=()):
         """Every arena_id whose oracle name matches: in-set printings first,
         then the set's bonus sheets, then other sets newest-first."""
         hits, _ = self.matches(name)
-        rank = _set_rank(set_code)
+        rank = _set_rank(set_code, bonus_sheets)
         ranked = sorted(
             (self.rows[i] for i in hits if self.rows[i].get("arena_id")),
             key=lambda r: (rank(r), _released_key(r), str(r.get("id"))),
@@ -477,11 +581,11 @@ class Snapshot:
                 ids.append(grp)
         return ids
 
-    def display_row(self, name, set_code):
+    def display_row(self, name, set_code, bonus_sheets=()):
         """The printing cards.json describes: in-set, else the set's bonus
         sheet, else newest paper, else newest digital."""
         hits, _ = self.matches(name)
-        rank = _set_rank(set_code)
+        rank = _set_rank(set_code, bonus_sheets)
         english = [self.rows[i] for i in hits if self.rows[i].get("lang") == "en"]
         candidates = english or [self.rows[i] for i in hits]
         if not candidates:
@@ -583,13 +687,13 @@ class Snapshot:
         return sub, sub_faces
 
 
-def _set_rank(set_code):
-    """Row -> 0 in-set, 1 on one of the set's bonus sheets (corpus registry),
-    2 anywhere else."""
+def _set_rank(set_code, bonus_sheets=()):
+    """Row -> 0 in-set, 1 on one of the set's bonus sheets (corpus registry
+    plus any passed in), 2 anywhere else."""
     code = set_code.upper()
-    bonus = set()
+    bonus = {str(b).upper() for b in bonus_sheets}
     if code in corpus.CORPUS:
-        bonus = {b.upper() for b in corpus.CORPUS[code].bonus_sheets}
+        bonus |= {b.upper() for b in corpus.CORPUS[code].bonus_sheets}
 
     def rank(row):
         row_set = (row.get("set") or "").upper()
@@ -717,15 +821,17 @@ def _handle_missing_grp_ids(set_code, missing):
     )
 
 
-def apply_arena_ids(set_code, grp_lists, arena_ids):
+def apply_arena_ids(set_code, grp_lists, arena_ids, draft_names=None):
     """Merge an explicit overlay, resolving face aliases to full model rows.
 
     Returns the overlay keys used by this set. An alias must resolve to exactly
     one universe row; this prevents a grpId from silently targeting the wrong
-    row when a face name is ambiguous.
+    row when a face name is ambiguous. A row's draft spelling (`draft_names`)
+    is one more alias, so the overlay may use Arena's own title.
     """
     aliases = {}
     grp_owner = {}
+    draft_names = draft_names or {}
     for model_name in grp_lists:
         keys = {names_mod.norm_17lands(model_name)}
         front = _front(model_name)
@@ -733,6 +839,8 @@ def apply_arena_ids(set_code, grp_lists, arena_ids):
         keys.add(names_mod.norm_17lands(front))
         if back:
             keys.add(names_mod.norm_17lands(back))
+        if model_name in draft_names:
+            keys.add(names_mod.norm_17lands(draft_names[model_name]))
         for key in keys:
             aliases.setdefault(key, []).append(model_name)
         for grp_id in grp_lists[model_name]:
@@ -770,10 +878,19 @@ def apply_arena_ids(set_code, grp_lists, arena_ids):
     return used
 
 
-def universe(set_code, snapshot, arena_ids=None):
-    """Ordered {name: [grpIds]} plus internal reporting metadata."""
+def universe(set_code, snapshot, arena_ids=None, bonus_sheets=(), draft_names=None):
+    """Ordered {name: [grpIds]} plus internal reporting metadata.
+
+    Names are Scryfall's here. `draft_names` only lets the --arena-ids overlay
+    reach a row by its draft spelling. build_set writes the draft spelling.
+    """
     names = vocab_names(set_code)
     source = "vocab"
+    if names and bonus_sheets:
+        raise BundleError(
+            f"{set_code} has a curated vocab, which already lists its "
+            "bonus-sheet cards; drop --bonus-sheet"
+        )
     if not names:
         source = "scryfall"
         names = snapshot.set_universe(set_code)
@@ -782,6 +899,19 @@ def universe(set_code, snapshot, arena_ids=None):
             f"no card universe for {set_code}: no curated vocab, no Scryfall "
             "English booster or Arena-game printings"
         )
+    sheet_of = {}
+    for sheet in bonus_sheets:
+        sheet_names = snapshot.set_universe(sheet)
+        if not sheet_names:
+            raise BundleError(
+                f"{set_code}: bonus sheet {sheet} has no English booster or "
+                "Arena-game printings in the Scryfall snapshot"
+            )
+        for name in sheet_names:
+            if name not in names:
+                names.append(name)
+                sheet_of[name] = sheet
+        source += f"+{sheet}"
 
     unmatched = [name for name in names if not snapshot.matches(name)[0]]
     if unmatched:
@@ -789,13 +919,19 @@ def universe(set_code, snapshot, arena_ids=None):
             f"{set_code}: {len(unmatched)} universe name(s) do not resolve in "
             f"the raw Scryfall snapshot: {json.dumps(unmatched, ensure_ascii=False)}"
         )
+    unknown = [name for name in (draft_names or {}) if name not in names]
+    if unknown:
+        raise BundleError(
+            f"{set_code}: --draft-name names no row of the set: "
+            f"{json.dumps(unknown, ensure_ascii=False)}"
+        )
 
     grp_lists = {}
     for name in names:
-        grp_lists[name] = snapshot.arena_ids(name, set_code)
+        grp_lists[name] = snapshot.arena_ids(name, set_code, bonus_sheets)
     overlay_used = set()
     if arena_ids is not None:
-        overlay_used = apply_arena_ids(set_code, grp_lists, arena_ids)
+        overlay_used = apply_arena_ids(set_code, grp_lists, arena_ids, draft_names)
     missing = [name for name, ids in grp_lists.items() if not ids]
     if set_code == "HOB" and missing:
         if arena_ids is None:
@@ -820,6 +956,7 @@ def universe(set_code, snapshot, arena_ids=None):
         "source": source,
         "names_without_grp_ids": missing,
         "arena_ids_used": overlay_used,
+        "sheet_of": sheet_of,
     }
 
 
@@ -835,15 +972,20 @@ def feature_table(
     allow_missing_text=False,
     run_hint="",
     membership=None,
+    sheet_of=None,
 ):
     """(features fp16 [N, 775], rarity_ids u8 [N], text_missing names)."""
     membership = vocab_membership() if membership is None else membership
+    sheet_of = sheet_of or {}
     prefer = {}
     for name in names:
         # Training built one feature row per name preferring any set whose
         # vocab carried it; the same preference here keeps served features
-        # identical to the trained ones. Brand-new names prefer their set.
-        prefer[name] = membership.get(names_mod.norm_17lands(name)) or [set_code]
+        # identical to the trained ones. Brand-new names prefer their set. A
+        # bonus-sheet name prefers its sheet's printing.
+        prefer[name] = membership.get(names_mod.norm_17lands(name)) or [
+            sheet_of.get(name, set_code)
+        ]
     cards, faces = snapshot.frames_for(names)
     struct, _ = featurize.featurize(
         names, manifest, cards, faces, prefer_sets_by_name=prefer
@@ -975,14 +1117,185 @@ def card_entry(row):
     }
 
 
-def build_cards(set_code, names, snapshot):
+def build_cards(set_code, names, snapshot, bonus_sheets=()):
     cards = {}
     for name in names:
-        row = snapshot.display_row(name, set_code)
+        row = snapshot.display_row(name, set_code, bonus_sheets)
         if row is None:
             raise BundleError(f"{set_code}: no Scryfall identity for {name!r}")
         cards[name] = card_entry(row)
     return cards
+
+
+# ---------------------------------------------------------------------------
+# Basic lands
+
+
+def _features_manifest_hash(path, arrays):
+    """The feature manifest hash a features file records, else None."""
+    if "manifest_hash" in arrays:
+        return str(arrays["manifest_hash"])
+    sidecar = Path(path).with_name("features_manifest.json")
+    if sidecar.exists():
+        return json.loads(sidecar.read_text()).get("feature_manifest_content_hash")
+    return None
+
+
+def load_basic_lands(path, manifest, features_path=None):
+    """The five basic-land rows of a set bundle, ready to append to another set.
+
+    `path` is a set bundle's assets.npz built against `manifest`, with its
+    cards.json beside it. It gives each basic land its features, rarity id,
+    Arena ids and card entry. The evaluator adds basic lands from the same
+    kind of file (scripts/eval_set_model.py --basic-assets, BRO by default).
+    `features_path` optionally replaces the five feature rows with those of
+    another file built against the same manifest, such as a set's saved
+    forecast features. Returns {name: {"features", "rarity_id", "grp_ids",
+    "card"}} in BASIC_LANDS order.
+    """
+    expected = manifest["content_hash"]
+    path = Path(path)
+    with np.load(path, allow_pickle=False) as z:
+        bundle = {k: z[k] for k in z.files}
+    if any(k not in bundle for k in ("manifest_hash", "rarity_ids", "grp_ids")):
+        raise BundleError(f"{path} is not a set bundle with rarity_ids and grp_ids")
+    if str(bundle["manifest_hash"]) != expected:
+        raise BundleError(f"{path} was built against another feature manifest")
+    names = [str(n) for n in bundle["names"]]
+    missing = [n for n in BASIC_LANDS if n not in names]
+    if missing:
+        raise BundleError(f"{path} has no row for {', '.join(missing)}")
+    grp = json.loads(str(bundle["grp_ids"]))
+    cards = json.loads((path.parent / "cards.json").read_text())["cards"]
+    features = {n: bundle["features"][names.index(n)] for n in BASIC_LANDS}
+    rarity = {n: int(bundle["rarity_ids"][names.index(n)]) for n in BASIC_LANDS}
+    if features_path is not None:
+        with np.load(features_path, allow_pickle=False) as z:
+            other = {k: z[k] for k in z.files}
+        if _features_manifest_hash(features_path, other) != expected:
+            raise BundleError(
+                f"{features_path} records no feature manifest hash or another one"
+            )
+        if other["features"].shape[1] != bundle["features"].shape[1]:
+            raise BundleError(f"{features_path} has another feature width")
+        other_names = [str(n) for n in other["names"]]
+        missing = [n for n in BASIC_LANDS if n not in other_names]
+        if missing:
+            raise BundleError(f"{features_path} has no row for {', '.join(missing)}")
+        block = next(b for b in manifest["blocks"] if b["name"] == "rarity")
+        r0, width = block["start"], len(block["columns"])
+        for n in BASIC_LANDS:
+            row = other["features"][other_names.index(n)].astype(np.float16)
+            if int(row[r0 : r0 + width].argmax()) != rarity[n]:
+                raise BundleError(f"{features_path}: {n} has another rarity")
+            features[n] = row
+    return {
+        n: {
+            "features": features[n].astype(np.float16),
+            "rarity_id": rarity[n],
+            "grp_ids": [int(g) for g in grp.get(n, [])],
+            "card": cards[n],
+        }
+        for n in BASIC_LANDS
+    }
+
+
+def append_basic_lands(set_code, names, features, rarity_ids, grp_lists, cards, basics):
+    """Append the basic lands a set lacks, after every other row.
+
+    Existing rows are not changed. Returns (names, features, rarity_ids,
+    grp_lists, cards, added).
+    """
+    added = [n for n in BASIC_LANDS if n not in names]
+    if not added:
+        return names, features, rarity_ids, grp_lists, cards, []
+    owner = {g: name for name, ids in grp_lists.items() for g in ids}
+    clashes = sorted(
+        {f"{g} ({owner[g]})" for n in added for g in basics[n]["grp_ids"] if g in owner}
+    )
+    if clashes:
+        raise BundleError(
+            f"{set_code}: basic-land Arena ids already belong to other rows: "
+            f"{', '.join(clashes)}"
+        )
+    grp_lists = dict(grp_lists)
+    cards = dict(cards)
+    for n in added:
+        grp_lists[n] = list(basics[n]["grp_ids"])
+        cards[n] = basics[n]["card"]
+    return (
+        list(names) + added,
+        np.concatenate(
+            [features, np.stack([basics[n]["features"] for n in added])]
+        ).astype(np.float16),
+        np.concatenate(
+            [rarity_ids, np.array([basics[n]["rarity_id"] for n in added], np.uint8)]
+        ).astype(np.uint8),
+        grp_lists,
+        cards,
+        added,
+    )
+
+
+def add_basic_lands(set_code, out_dir, basics, meta, manifest):
+    """Append the basic lands to an already built set, in place.
+
+    Every existing row, Arena id and card entry stays as it is. The set's
+    built_at becomes the time of this change. Returns the names added (none
+    when the set already has all five, and then nothing is written).
+    """
+    set_dir = Path(out_dir) / set_code
+    assets_path = set_dir / "assets.npz"
+    if not assets_path.exists():
+        raise BundleError(f"{set_code}: no bundle at {assets_path} to add basics to")
+    with np.load(assets_path, allow_pickle=False) as z:
+        arrays = {k: z[k] for k in z.files}
+    if str(arrays["manifest_hash"]) != manifest["content_hash"]:
+        raise BundleError(f"{set_code}: bundle was built against another manifest")
+    names = [str(n) for n in arrays["names"]]
+    cards_text = (set_dir / "cards.json").read_text(encoding="utf-8")
+    cards_file = json.loads(cards_text)
+    names, features, rarity_ids, grp_lists, cards, added = append_basic_lands(
+        set_code,
+        names,
+        arrays["features"],
+        arrays["rarity_ids"],
+        json.loads(str(arrays["grp_ids"])),
+        cards_file["cards"],
+        basics,
+    )
+    if not added:
+        return []
+    built_at = _now()
+    arrays.update(
+        features=features,
+        rarity_ids=rarity_ids,
+        names=np.array(names),
+        grp_ids=np.array(json.dumps(grp_lists)),
+        built_at=np.array(built_at),
+    )
+    tmp = set_dir / "assets.npz.tmp.npz"
+    np.savez(tmp, **arrays)
+    os.replace(tmp, assets_path)
+    payload = dict(cards_file, built_at=built_at, cards=cards)
+    if cards_text.startswith("{\n"):
+        # Keep an indented file indented (HOB's), so its diff shows the change.
+        tmp = set_dir / "cards.json.tmp"
+        tmp.write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        os.replace(tmp, set_dir / "cards.json")
+    else:
+        _write_json(set_dir / "cards.json", payload)
+    index = json.loads((Path(out_dir) / "index.json").read_text())
+    entry = dict(
+        index["sets"][set_code],
+        cards=len(names),
+        grp_ids=sum(len(g) for g in grp_lists.values()),
+        built_at=built_at,
+    )
+    update_index(out_dir, {set_code: entry}, meta, manifest, requested=[set_code])
+    return added
 
 
 # ---------------------------------------------------------------------------
@@ -1007,6 +1320,24 @@ def _now():
     return datetime.datetime.now().isoformat(timespec="seconds")
 
 
+def apply_draft_names(set_code, names, grp_lists, cards, draft_names):
+    """Rename rows to the spelling the draft data uses. Row order is kept."""
+    if not draft_names:
+        return names, grp_lists, cards
+    renamed = [draft_names.get(name, name) for name in names]
+    repeats = sorted({name for name in renamed if renamed.count(name) > 1})
+    if repeats:
+        raise BundleError(
+            f"{set_code}: --draft-name would give two rows the same name: "
+            f"{json.dumps(repeats, ensure_ascii=False)}"
+        )
+    return (
+        renamed,
+        {draft_names.get(name, name): ids for name, ids in grp_lists.items()},
+        {draft_names.get(name, name): entry for name, entry in cards.items()},
+    )
+
+
 def build_set(
     set_code,
     out_dir,
@@ -1016,13 +1347,26 @@ def build_set(
     run_hint="",
     membership=None,
     arena_ids=None,
+    bonus_sheets=(),
+    draft_names=None,
+    basics=None,
 ):
-    """Write <out>/<SET>/{assets.npz,cards.json}; returns the index entry."""
-    grp_lists, prov = universe(set_code, snapshot, arena_ids=arena_ids)
+    """Write <out>/<SET>/{assets.npz,cards.json}; returns the index entry.
+
+    `basics` (from load_basic_lands) appends the basic lands the set lacks
+    after its other rows. A curated vocab already lists them.
+    """
+    grp_lists, prov = universe(
+        set_code,
+        snapshot,
+        arena_ids=arena_ids,
+        bonus_sheets=bonus_sheets,
+        draft_names=draft_names,
+    )
     names = list(grp_lists)
     missing_grp_ids = prov["names_without_grp_ids"]
     try:
-        cards = build_cards(set_code, names, snapshot)
+        cards = build_cards(set_code, names, snapshot, bonus_sheets)
         features, rarity_ids, text_missing = feature_table(
             set_code,
             names,
@@ -1031,6 +1375,7 @@ def build_set(
             allow_missing_text,
             run_hint,
             membership,
+            prov["sheet_of"],
         )
     except Exception as err:
         if missing_grp_ids:
@@ -1038,6 +1383,19 @@ def build_set(
                 f"{err}\n{_missing_grp_ids_message(set_code, missing_grp_ids)}"
             ) from err
         raise
+    # Features and card entries are looked up under Scryfall's names. Only the
+    # written row names take the draft spelling.
+    names, grp_lists, cards = apply_draft_names(
+        set_code, names, grp_lists, cards, draft_names
+    )
+    missing_grp_ids = [(draft_names or {}).get(n, n) for n in missing_grp_ids]
+    names_source = prov["source"]
+    if basics:
+        names, features, rarity_ids, grp_lists, cards, added = append_basic_lands(
+            set_code, names, features, rarity_ids, grp_lists, cards, basics
+        )
+        if added:
+            names_source += "+basics"
     built_at = _now()
     set_dir = Path(out_dir) / set_code
     set_dir.mkdir(parents=True, exist_ok=True)
@@ -1078,7 +1436,7 @@ def build_set(
         "text_missing": len(text_missing),
         "built_at": built_at,
         "scryfall_updated_at": snapshot.updated_at,
-        "names_source": prov["source"],
+        "names_source": names_source,
         "_names_without_grp_ids": missing_grp_ids,
     }
 
@@ -1266,6 +1624,10 @@ def build(
     allow_missing_text=False,
     run_hint="",
     arena_ids=None,
+    bonus_sheets=(),
+    draft_names=None,
+    basic_lands=None,
+    basic_land_features=None,
 ):
     """Build every set (continuing past per-set failures).
 
@@ -1273,9 +1635,16 @@ def build(
     failures holding the message; the index reflects the sets that built.
     """
     set_codes = selected_sets(set_codes)
+    bonus_sheets = bonus_sheet_codes(bonus_sheets, set_codes)
+    require_one_set(set_codes, bonus_sheets, draft_names)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     meta, manifest = load_model(model_dir)
+    basics = (
+        load_basic_lands(basic_lands, manifest, basic_land_features)
+        if basic_lands
+        else None
+    )
     membership = vocab_membership()
     entries, failures = {}, {}
     for set_code in set_codes:
@@ -1292,6 +1661,9 @@ def build(
                 run_hint,
                 membership,
                 arena_ids,
+                bonus_sheets,
+                draft_names,
+                basics,
             )
         except Exception as err:
             cleanup_errors = invalidate_set_output(out_dir, set_code)
@@ -1355,6 +1727,29 @@ def _report(out_dir, entries, failures, index, stale, snapshot, model_dir):
         )
 
 
+def add_basic_lands_main(set_codes, args):
+    """--add-basic-lands: patch each set's bundle in place."""
+    if not args.basic_lands:
+        raise BundleError("--add-basic-lands needs --basic-lands")
+    if args.all or args.scryfall or args.fetch or args.arena_ids:
+        raise BundleError(
+            "--add-basic-lands changes built bundles only: drop --all, "
+            "--scryfall, --fetch and --arena-ids"
+        )
+    if args.bonus_sheets or args.draft_names:
+        raise BundleError("--add-basic-lands takes no --bonus-sheet or --draft-name")
+    meta, manifest = load_model(resolve_model_dir(args.model_tag))
+    basics = load_basic_lands(args.basic_lands, manifest, args.basic_land_features)
+    for set_code in set_codes:
+        added = add_basic_lands(set_code, args.out, basics, meta, manifest)
+        print(
+            f"{set_code}: added {', '.join(added)}"
+            if added
+            else f"{set_code}: has all five basic lands"
+        )
+    return 0
+
+
 def main(argv=None):
     args = create_parser().parse_args(argv)
     if args.data_root and Path(args.data_root).resolve() != paths.DATA_ROOT.resolve():
@@ -1373,7 +1768,14 @@ def main(argv=None):
                 file=sys.stderr,
             )
             return 2
+        if args.basic_land_features and not args.basic_lands:
+            raise BundleError("--basic-land-features needs --basic-lands")
+        if args.add_basic_lands:
+            return add_basic_lands_main(set_codes, args)
         arena_ids = load_arena_ids(args.arena_ids) if args.arena_ids else None
+        bonus_sheets = bonus_sheet_codes(args.bonus_sheets, set_codes)
+        draft_names = parse_draft_names(args.draft_names)
+        require_one_set(set_codes, bonus_sheets, draft_names)
         run_hint = " ".join(sys.argv[1:] if argv is None else argv)
         model_dir = resolve_model_dir(args.model_tag)
         snap_path, updated_at = ensure_snapshot(
@@ -1389,6 +1791,10 @@ def main(argv=None):
             args.allow_missing_text,
             run_hint,
             arena_ids,
+            bonus_sheets,
+            draft_names,
+            args.basic_lands,
+            args.basic_land_features,
         )
     except Exception as err:
         print(f"FAILED: {err}", file=sys.stderr)

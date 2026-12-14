@@ -1,6 +1,6 @@
 {
   "name": "mtga-tracker",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "MTGA Draft Assistant — a draft overlay for MTG Arena with local DraftFM recommendations",
   "main": "dist/main/index.js",
   "scripts": {
@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "node tests/e2e/drive.mjs",
+    "e2e:visual": "node tests/e2e/drive.mjs --visual",
     "bundle:sets": "cd .. && .venv/bin/python scripts/build_app_bundle.py --all",
     "install:local": "bash scripts/install-local.sh"
   },
@@ -66,6 +67,7 @@
     "mac": {
       "category": "public.app-category.games",
       "icon": "build/icon.icns",
+      "minimumSystemVersion": "14.0",
       "target": [
         "dmg",
         "zip"
