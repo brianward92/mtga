@@ -4,7 +4,7 @@
  */
 import { createReadStream } from 'node:fs'
 import { createInterface } from 'node:readline'
-import type { GameReview, ReviewCard, ReviewReport, TurnReview } from '../../shared/review'
+import type { GameReview, ReviewCard, ReviewCast, ReviewReport, TurnReview } from '../../shared/review'
 import { parseDraftEventName } from '../utils/format-utils'
 
 type CardName = (grpId: number) => string | undefined
@@ -31,7 +31,7 @@ interface State {
   }
   players?: Array<{ systemSeatNumber: number; teamId?: number; lifeTotal?: number }>
   turnInfo?: { turnNumber?: number; activePlayer?: number; phase?: string }
-  zones?: Array<{ type: string; ownerSeatId?: number; objectInstanceIds?: number[] }>
+  zones?: Array<{ type: string; zoneId?: number; ownerSeatId?: number; objectInstanceIds?: number[] }>
   gameObjects?: Entity[]
   diffDeletedInstanceIds?: number[]
   annotations?: Array<{
@@ -49,6 +49,7 @@ interface Message {
 class Game {
   private lastId = -1
   private cards = new Map<number, { card: ReviewCard; seat: number }>()
+  private zones = new Map<number, string>()
   private hand: number[] = []
   private life = new Map<number, number>()
   private team?: number
@@ -59,6 +60,15 @@ class Game {
   private transfers: Array<{ id: number; list: ReviewCard[] }> = []
 
   constructor(readonly seat: number, private name: CardName) {}
+
+  markPartial(): void {
+    this.partial = true
+  }
+
+  private record<T extends ReviewCard>(list: T[], card: T): void {
+    list.push(card)
+    this.transfers.push({ id: this.lastId, list })
+  }
 
   consume(g: State, gameNumber: number, event: string): GameReview | null {
     if (g.gameStateId <= this.lastId) return null
@@ -74,6 +84,7 @@ class Game {
     if (g.type === 'GameStateType_Full') {
       if (!undo && (this.lastId >= 0 || (g.turnInfo?.turnNumber ?? 0) > 0)) this.partial = true
       this.cards.clear()
+      this.zones.clear()
       this.hand = []
     }
     this.lastId = g.gameStateId
@@ -91,6 +102,7 @@ class Game {
       this.cards.set(o.instanceId, { card, seat: o.controllerSeatId ?? o.ownerSeatId })
     }
     for (const z of g.zones ?? []) {
+      if (z.zoneId !== undefined) this.zones.set(z.zoneId, z.type)
       if (z.type === 'ZoneType_Hand' && z.ownerSeatId === this.seat) this.hand = z.objectInstanceIds ?? []
     }
 
@@ -119,7 +131,7 @@ class Game {
       }
       if (n !== (turn?.turn ?? 0) + 1) this.partial = true
       turn = { turn: n, mine: g.turnInfo.activePlayer === this.seat,
-        life: null, opponentLife: null, draws: [], lands: [], spells: [], opponentSpells: [] }
+        life: null, opponentLife: null, draws: [], lands: [], spells: [], opponentSpells: [], moves: [] }
       this.turns.push(turn)
     }
     if (!turn) return null
@@ -128,17 +140,32 @@ class Game {
     for (const a of annotations) {
       if (!a.type.includes('AnnotationType_ZoneTransfer')) continue
       const category = a.details?.find(d => d.key === 'category')?.valueString?.[0]
+      const zone = (key: string) => {
+        const id = a.details?.find(d => d.key === key)?.valueInt32?.[0]
+        return id === undefined ? undefined : this.zones.get(id)
+      }
+      const src = zone('zone_src')
+      const dest = zone('zone_dest')
       for (const id of a.affectedIds ?? []) {
         const entry = this.cards.get(id)
         if (!entry) continue
         const mine = entry.seat === this.seat
-        let list: ReviewCard[] | undefined
-        if (category === 'CastSpell') list = mine ? turn.spells : turn.opponentSpells
-        if (category === 'PlayLand' && mine) list = turn.lands
-        if (category === 'Draw' && mine) list = turn.draws
-        if (list) {
-          list.push(entry.card)
-          this.transfers.push({ id: g.gameStateId, list })
+        const { card } = entry
+        if (category === 'CastSpell') {
+          const from: ReviewCast['from'] = src === 'ZoneType_Library' ? 'Library' :
+            src === 'ZoneType_Exile' ? 'Exile' : src === 'ZoneType_Graveyard' ? 'Graveyard' : undefined
+          this.record(mine ? turn.spells : turn.opponentSpells, from ? { ...card, from } : card)
+        } else if (mine) {
+          // A tutor or a returned permanent is not a draw. Keep the land
+          // ratio tied to actual Draw annotations, even while looting.
+          if (category === 'PlayLand') this.record(turn.lands, card)
+          else if (category === 'Draw') this.record(turn.draws, card)
+          else if (dest === 'ZoneType_Hand') {
+            const action = src === 'ZoneType_Graveyard' || src === 'ZoneType_Battlefield' ? 'Returned' : 'To hand'
+            this.record(turn.moves, { ...card, action })
+          } else if (category === 'Discard' || (category === 'Surveil' && dest === 'ZoneType_Graveyard')) {
+            this.record(turn.moves, { ...card, action: category })
+          }
         }
       }
     }
@@ -187,7 +214,7 @@ export class GameLog {
       for (const msg of payload.greToClientEvent?.greToClientMessages ?? []) this.readMessage(msg)
     } catch {
       // A torn final line, a schema change or a truncated log cannot abort a report.
-      this.game = undefined
+      this.game?.markPartial()
     }
   }
 
@@ -205,7 +232,8 @@ export class GameLog {
       this.match = match
       this.number = number
     }
-    this.seat = msg.systemSeatIds?.[0] ?? this.seat
+    // A broadcast addressed to both seats cannot identify the local player.
+    if (msg.systemSeatIds?.length === 1 && !this.seat) this.seat = msg.systemSeatIds[0]
     const event = this.rooms.get(match)?.get(this.seat)
     if (info?.superFormat) this.limited = info.superFormat === 'SuperFormat_Limited'
     const key = `${match}/${number}`

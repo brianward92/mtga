@@ -30,6 +30,39 @@ const end = {
 }
 
 describe('Limited review', () => {
+  it('separates selected cards and discards from draws, and reports non-hand casts across turns', () => {
+    const log = new GameLog(id => `Card ${id}`)
+    const move = (id: number, category: string, src: number, dest: number) => ({
+      ...transfer(id, category), details: [...transfer(id, category).details,
+        { key: 'zone_src', valueInt32: [src] }, { key: 'zone_dest', valueInt32: [dest] }]
+    })
+    log.readLine(start)
+    log.readLine(turn)
+    log.readLine(message(3, {
+      zones: ['Library', 'Hand', 'Graveyard', 'Stack', 'Exile', 'Battlefield']
+        .map((zone, zoneId) => ({ type: 'ZoneType_' + zone, zoneId })),
+      annotations: [move(122, 'Put', 0, 1), move(121, 'Put', 0, 1), move(122, 'Discard', 1, 2)]
+    }))
+    log.readLine(message(4, { turnInfo: { turnNumber: 2, activePlayer: 2 },
+      annotations: [move(122, 'CastSpell', 2, 3), move(120, 'Surveil', 0, 2),
+        move(122, 'BeamMeUp', 5, 1), move(122, 'CastSpell', 0, 3), move(122, 'CastSpell', 4, 3)] }))
+    log.readLine(message(5, end))
+    const [first, next] = log.games[0].turns
+    expect(first.draws).toEqual([])
+    expect(first.moves).toMatchObject([{ action: 'To hand', grpId: 14 }, { action: 'Discard', grpId: 14 }])
+    expect(next.moves).toMatchObject([{ action: 'Surveil', grpId: 10 }, { action: 'Returned', grpId: 14 }])
+    expect(next.spells.map(c => c.from)).toEqual(['Graveyard', 'Library', 'Exile'])
+    expect(JSON.stringify(log.games)).not.toContain('Card 99')
+  })
+
+  it('does not guess the local seat from a broadcast or drop an entire game on a torn line', () => {
+    const log = new GameLog(id => `Card ${id}`)
+    const broadcast = start.replace('"systemSeatIds":[2]', '"systemSeatIds":[1,2]')
+    for (const line of [broadcast, start, turn, '{"gameStateMessage":', message(3, end)]) log.readLine(line)
+    expect(log.games[0]).toMatchObject({ partial: true, result: 'Win', opening: [{ grpId: 10 }] })
+    expect(JSON.stringify(log.games)).not.toContain('Card 99')
+  })
+
   it('matches our team, rolls back a cancelled cast and avoids replaying the prior land drop', () => {
     const log = new GameLog(id => `Card ${id}`)
     const lines = [start, turn, message(3, {

@@ -5,6 +5,14 @@ export interface ReviewCard {
   land: boolean
 }
 
+export interface ReviewMove extends ReviewCard {
+  action: 'To hand' | 'Returned' | 'Discard' | 'Surveil'
+}
+
+export interface ReviewCast extends ReviewCard {
+  from?: 'Graveyard' | 'Exile' | 'Library'
+}
+
 export interface TurnReview {
   turn: number
   mine: boolean
@@ -12,8 +20,9 @@ export interface TurnReview {
   opponentLife: number | null
   draws: ReviewCard[]
   lands: ReviewCard[]
-  spells: ReviewCard[]
-  opponentSpells: ReviewCard[]
+  moves: ReviewMove[]
+  spells: ReviewCast[]
+  opponentSpells: ReviewCast[]
 }
 
 export interface GameReview {
