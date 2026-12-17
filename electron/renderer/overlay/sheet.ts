@@ -12,6 +12,7 @@ import { isBasicLand as isBasicLandCard } from '../../shared/cards'
 import { COLOR_NAMES, POOL_COLORS, poolSummary, packMessage } from './hud-logic'
 import { escapeHtml, renderManaCost } from './shared'
 import type { Store } from './types'
+import { deckProfile } from '../../shared/deck-profile'
 import { DeckAdvisor } from '../../shared/deck-advisor'
 import { arenaDeckText, isSealed, type SealedRecommendation } from '../../shared/sealed'
 import { deckGuide, guideOrder, type DeckCounts, type GuideRow } from '../../shared/deck-guide'
@@ -204,6 +205,22 @@ function guideGroupsHtml(rows: GuideRow[], action: 'add' | 'cut' | 'done' | 'tar
   }).join('')
 }
 
+/** A compact view of the suggested 40, independent of Arena scan progress. */
+function profileHtml(plan: DeckPlan, pool: readonly CardRow[]): string {
+  const { curve, creatures, unknown } = deckProfile(plan, pool)
+  const labels = ['0–1', '2', '3', '4', '5', '6+']
+  const peak = Math.max(1, ...curve)
+  const bars = curve.map((n, i) => {
+    const text = `${labels[i]} mana · ${n} ${n === 1 ? 'spell' : 'spells'}`
+    return `<span class="curve-bin" title="${text}" aria-label="${text}"><i style="height:${Math.round(18 * n / peak)}px"></i><b>${n}</b><small>${labels[i]}</small></span>`
+  }).join('')
+  const mana = plan.basics.map(({ color, count }) => `<span>${count} ${renderManaCost(`{${color}}`)}</span>`).join('')
+  const extra = plan.nonbasicLands.reduce((n, l) => n + l.count, 0)
+  const meta = [`${creatures} creatures`, unknown ? `${unknown} unknown costs` : ''].filter(Boolean).join(' · ')
+  return `<div class="build-profile"><div class="curve-chart" aria-label="Suggested mana curve">${bars}</div>
+    <div class="build-sources"><strong>${meta}</strong><div>${mana}${extra ? `<span>+${extra} nonbasic</span>` : ''}</div></div></div>`
+}
+
 /** A live diff against the selected build. Counts only come from observed Arena state. */
 export function guideHtml(plan: DeckPlan, pool: readonly CardRow[], counts: DeckCounts, observation?: DeckObservation, selectedTab?: GuideTab): string {
   const guide = deckGuide(plan, pool, counts)
@@ -225,6 +242,7 @@ export function guideHtml(plan: DeckPlan, pool: readonly CardRow[], counts: Deck
   const inPlace = [...guide.add, ...guide.cut, ...guide.done].filter(r => r.current > 0 && r.target > 0).sort(guideOrder)
   return `<section class="deck-guide" data-testid="deck-guide" data-sync-status="${status}">
     <div class="guide-overview"><div class="guide-heading"><div class="guide-build"><span class="deck-lane">${escapeHtml(plan.laneLabel)}</span><span class="guide-build-label">Suggested deck</span></div><span class="guide-arena-count">${actual === null ? '—' : actual}<small> in Arena</small></span></div>
+    ${profileHtml(plan, pool)}
     <div class="guide-progress-label"><strong>${complete ? 'Deck matches ✓' : matchedLabel}</strong><span>${plan.spellCount} spells · ${plan.landCount} lands</span></div>
     <div class="guide-progress${complete ? ' complete' : ''}" role="progressbar" aria-label="Suggested cards in place" aria-valuemin="0" aria-valuemax="${plan.total}" aria-valuenow="${matched}"><span style="width:${plan.total ? Math.min(100, 100 * matched / plan.total) : 0}%"></span></div>
     <div class="guide-sync ${verified ? 'verified' : 'pending'}" title="${escapeHtml(instruction)}"><span class="guide-sync-dot" aria-hidden="true"></span><strong>${syncLabel}</strong><span class="guide-sync-instruction">${escapeHtml(instruction)}</span></div>

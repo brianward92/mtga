@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { deckProfile } from '../shared/deck-profile'
 import { guideHtml, type DeckObservation } from '../renderer/overlay/sheet'
 import type { CardRow } from '../shared/state'
 import type { DeckPlan } from '../shared/deck-plan'
@@ -59,4 +60,12 @@ it('shows targets until the entire rail is verified and prioritises cuts for ove
   const live = guideHtml(plan, pool, counts, observation(counts))
   expect(live).toContain('aria-selected="true">Cut <b>2</b>')
   expect(guideHtml(plan, pool, counts, observation(counts), 'add')).toContain('aria-selected="true">Add <b>1</b>')
+})
+
+it('counts actual suggested copies for the curve, including six-plus spells and known gaps', () => {
+  const big = card('Top end', 'U', 8)
+  const suggestion = { ...plan, spells: [...plan.spells, { ...plan.spells[0], name: big.name }] }
+  expect(deckProfile(suggestion, [...pool, big])).toEqual({ curve: [2, 1, 0, 0, 0, 1], creatures: 4, unknown: 0 })
+  expect(deckProfile(suggestion, pool).unknown).toBe(1)
+  expect(guideHtml(plan, pool, {})).toContain('3 creatures')
 })
