@@ -1,4 +1,4 @@
-import type { GameReview, ReviewCard, ReviewCast, ReviewReport, TurnReview } from '../../shared/review'
+import type { GameReview, ReviewCard, ReviewPlay, ReviewReport, TurnReview } from '../../shared/review'
 
 declare global { interface Window { readGameReview(): Promise<ReviewReport> } }
 const el = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
@@ -70,11 +70,34 @@ function lifeChart(turns: TurnReview[]): void {
   const jump = (i: number) => {
     selected = i
     update(i)
-    const row = el<HTMLTableSectionElement>('tbody').rows[i]
+    const row = document.querySelectorAll<HTMLTableRowElement>('tr.turn')[i]
     row.focus({ preventScroll: true })
     row.scrollIntoView({ block: 'center' })
   }
   svg.onpointermove = e => update(locate(e))
+  const sources = el('#sources')
+  sources.replaceChildren()
+  for (const to of ['opponent', 'you'] as const) {
+    const totals = new Map<string, { total: number; peak: number; index: number }>()
+    turns.forEach((t, index) => {
+      for (const hit of t.damage) {
+        if (hit.to !== to || hit.source === 'Unknown source') continue
+        const entry = totals.get(hit.source) ?? { total: 0, peak: 0, index }
+        entry.total += hit.amount
+        if (hit.amount > entry.peak) Object.assign(entry, { peak: hit.amount, index })
+        totals.set(hit.source, entry)
+      }
+    })
+    const top = [...totals].sort((a, b) => b[1].total - a[1].total)[0]
+    if (!top) continue
+    const [name, { total, index }] = top
+    const b = tag('button')
+    b.append(tag('b', String(total), to === 'you' ? 'opponent' : 'player'),
+      tag('span', name), tag('small', `to ${to} ↗`))
+    b.title = `Most damage to ${to} by card name. Go to its biggest hit on turn ${turns[index].turn}.`
+    b.onclick = () => jump(index)
+    sources.append(b)
+  }
   svg.onpointerleave = () => update(selected)
   svg.onclick = e => jump(locate(e))
   svg.onkeydown = e => {
@@ -98,7 +121,7 @@ function card(c: ReviewCard, label?: string) {
   return node
 }
 
-function cast(c: ReviewCast) {
+function play(c: ReviewPlay) {
   return card(c, c.from && `From ${c.from.toLowerCase()}`)
 }
 
@@ -133,11 +156,12 @@ function select(game: GameReview, button: HTMLButtonElement): void {
   body.replaceChildren()
   for (const t of turns) {
     const row = tag('tr')
+    row.className = 'turn'
     row.tabIndex = -1
     row.append(tag('th', (t.mine ? 'You ' : 'Opp ') + t.turn, t.mine ? 'player' : 'opponent'))
     for (const nodes of [
       [...t.draws.map(c => card(c, 'Draw')), ...t.moves.map(c => card(c, c.action))],
-      t.lands.map(c => card(c)), t.spells.map(cast), t.opponentSpells.map(cast)
+      t.lands.map(play), t.spells.map(play), t.opponentSpells.map(play)
     ]) {
       const cell = tag('td')
       cell.append(...nodes)
@@ -145,6 +169,19 @@ function select(game: GameReview, button: HTMLButtonElement): void {
     }
     row.append(tag('td', score(t)))
     body.append(row)
+    if (t.damage.length) {
+      const hits = tag('tr', '', 'damage')
+      const cell = tag('td')
+      cell.colSpan = 5
+      for (const { amount, source, to } of t.damage) {
+        const hit = tag('span')
+        hit.append(tag('b', String(amount), to === 'you' ? 'opponent' : 'player'),
+          ` to ${to} · ${source}`)
+        cell.append(hit)
+      }
+      hits.append(tag('th', 'Hits'), cell)
+      body.append(hits)
+    }
   }
 }
 

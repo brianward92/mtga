@@ -9,8 +9,14 @@ export interface ReviewMove extends ReviewCard {
   action: 'To hand' | 'Returned' | 'Discard' | 'Surveil'
 }
 
-export interface ReviewCast extends ReviewCard {
+export interface ReviewPlay extends ReviewCard {
   from?: 'Graveyard' | 'Exile' | 'Library'
+}
+
+export interface PlayerDamage {
+  to: 'you' | 'opponent'
+  source: string
+  amount: number
 }
 
 export interface TurnReview {
@@ -19,10 +25,11 @@ export interface TurnReview {
   life: number | null
   opponentLife: number | null
   draws: ReviewCard[]
-  lands: ReviewCard[]
+  lands: ReviewPlay[]
   moves: ReviewMove[]
-  spells: ReviewCast[]
-  opponentSpells: ReviewCast[]
+  spells: ReviewPlay[]
+  opponentSpells: ReviewPlay[]
+  damage: PlayerDamage[]
 }
 
 export interface GameReview {

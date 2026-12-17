@@ -30,6 +30,29 @@ const end = {
 }
 
 describe('Limited review', () => {
+  it('uses individual hits for attribution and the aggregate life change only for totals', () => {
+    const log = new GameLog(id => `Card ${id}`)
+    const hit = (affectorId: number, amount: number, target = 1) => ({
+      type: ['AnnotationType_DamageDealt'], affectorId, affectedIds: [target],
+      details: [{ key: 'damage', valueInt32: [amount] }]
+    })
+    const hits = [hit(122, 3), hit(123, 4), hit(122, 0), hit(122, 8, 124)]
+    for (const line of [start, turn, message(3, {
+      gameObjects: [{ instanceId: 123, ownerSeatId: 2, visibility: 'Visibility_Public', grpId: 15 }],
+      annotations: [...hits, {
+        type: ['AnnotationType_ModifiedLife'], affectedIds: [1], affectorId: 122,
+        details: [{ key: 'life', valueInt32: [-7] }]
+      }]
+    }), message(4, { annotations: [hit(122, 12)] }),
+    message(5, { update: 'GameStateUpdate_Undo', prevGameStateId: 3, annotations: hits }),
+    message(6, { gameInfo: end.gameInfo })]) log.readLine(line)
+    expect(log.games[0].turns[0].opponentLife).toBe(13)
+    expect(log.games[0].turns[0].damage).toEqual([
+      { source: 'Card 14', amount: 3, to: 'opponent' },
+      { source: 'Card 15', amount: 4, to: 'opponent' }
+    ])
+  })
+
   it('separates selected cards and discards from draws, and reports non-hand casts across turns', () => {
     const log = new GameLog(id => `Card ${id}`)
     const move = (id: number, category: string, src: number, dest: number) => ({

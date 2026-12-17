@@ -4,7 +4,7 @@
  */
 import { createReadStream } from 'node:fs'
 import { createInterface } from 'node:readline'
-import type { GameReview, ReviewCard, ReviewCast, ReviewReport, TurnReview } from '../../shared/review'
+import type { GameReview, ReviewCard, ReviewPlay, ReviewReport, TurnReview } from '../../shared/review'
 import { parseDraftEventName } from '../utils/format-utils'
 
 type CardName = (grpId: number) => string | undefined
@@ -36,6 +36,7 @@ interface State {
   diffDeletedInstanceIds?: number[]
   annotations?: Array<{
     type: string[]
+    affectorId?: number
     affectedIds?: number[]
     details?: Array<{ key: string; valueString?: string[]; valueInt32?: number[] }>
   }>
@@ -57,7 +58,7 @@ class Game {
   private opening: ReviewCard[] = []
   private turns: TurnReview[] = []
   private partial = false
-  private transfers: Array<{ id: number; list: ReviewCard[] }> = []
+  private transfers: Array<{ id: number; list: unknown[] }> = []
 
   constructor(readonly seat: number, private name: CardName) {}
 
@@ -65,8 +66,8 @@ class Game {
     this.partial = true
   }
 
-  private record<T extends ReviewCard>(list: T[], card: T): void {
-    list.push(card)
+  private record<T>(list: T[], entry: T): void {
+    list.push(entry)
     this.transfers.push({ id: this.lastId, list })
   }
 
@@ -131,13 +132,27 @@ class Game {
       }
       if (n !== (turn?.turn ?? 0) + 1) this.partial = true
       turn = { turn: n, mine: g.turnInfo.activePlayer === this.seat,
-        life: null, opponentLife: null, draws: [], lands: [], spells: [], opponentSpells: [], moves: [] }
+        life: null, opponentLife: null, draws: [], lands: [], spells: [], opponentSpells: [], moves: [], damage: [] }
       this.turns.push(turn)
     }
     if (!turn) return null
     turn.life = this.life.get(this.seat) ?? null
     turn.opponentLife = this.opponent == null ? null : this.life.get(this.opponent) ?? null
     for (const a of annotations) {
+      // ModifiedLife can combine several attackers under one affector.
+      // DamageDealt names each source and can also target nonplayers.
+      if (a.type.includes('AnnotationType_DamageDealt')) {
+        const amount = a.details?.find(d => d.key === 'damage')?.valueInt32?.[0]
+        if (!amount || amount < 0) continue
+        const card = a.affectorId == null ? undefined : this.cards.get(a.affectorId)?.card
+        for (const id of a.affectedIds ?? []) {
+          if (id !== this.seat && id !== this.opponent) continue
+          this.record(turn.damage, {
+            to: id === this.seat ? 'you' : 'opponent', amount, source: card?.name ?? 'Unknown source'
+          })
+        }
+        continue
+      }
       if (!a.type.includes('AnnotationType_ZoneTransfer')) continue
       const category = a.details?.find(d => d.key === 'category')?.valueString?.[0]
       const zone = (key: string) => {
@@ -151,15 +166,15 @@ class Game {
         if (!entry) continue
         const mine = entry.seat === this.seat
         const { card } = entry
-        if (category === 'CastSpell') {
-          const from: ReviewCast['from'] = src === 'ZoneType_Library' ? 'Library' :
+        if (category === 'CastSpell' || (category === 'PlayLand' && mine)) {
+          const from: ReviewPlay['from'] = src === 'ZoneType_Library' ? 'Library' :
             src === 'ZoneType_Exile' ? 'Exile' : src === 'ZoneType_Graveyard' ? 'Graveyard' : undefined
-          this.record(mine ? turn.spells : turn.opponentSpells, from ? { ...card, from } : card)
+          const list = category === 'PlayLand' ? turn.lands : mine ? turn.spells : turn.opponentSpells
+          this.record(list, from ? { ...card, from } : card)
         } else if (mine) {
           // A tutor or a returned permanent is not a draw. Keep the land
           // ratio tied to actual Draw annotations, even while looting.
-          if (category === 'PlayLand') this.record(turn.lands, card)
-          else if (category === 'Draw') this.record(turn.draws, card)
+          if (category === 'Draw') this.record(turn.draws, card)
           else if (dest === 'ZoneType_Hand') {
             const action = src === 'ZoneType_Graveyard' || src === 'ZoneType_Battlefield' ? 'Returned' : 'To hand'
             this.record(turn.moves, { ...card, action })
