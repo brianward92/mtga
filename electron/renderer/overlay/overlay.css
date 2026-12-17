@@ -1355,10 +1355,19 @@ body.calibrating .draft-rail.open { display: none; }
 @container (max-width: 145px) {
   .draft-rail.open.deckbuilding .hud, .draft-rail.open.deckbuilding .sheet-body { padding-inline: 3px; }
   .draft-rail.open .guide-build .deck-lane { padding: 1px 2px; font-size: 11px; }
-  .guide-arena-count { font-size: 12px; }
+  .guide-overview { margin-inline: -3px; padding-inline: 3px; }
+  .guide-arena-count { font-size: 11px; }
   .guide-arena-count small { font-size: 9px; }
   .build-profile, .guide-progress-label > span { display: none; }
-  .guide-tabs { flex-direction: column; gap: 2px; }
-  .guide-tabs button { min-height: 23px; }
+  .guide-overview:has(.guide-sync.pending) :is(.guide-progress-label, .guide-progress),
+  .guide-sync.pending :is(.guide-sync-dot, strong) { display: none; }
+  .guide-sync.pending .guide-sync-instruction { color: var(--amber); line-height: 12px; }
+  .guide-tabs { flex-direction: column; gap: 2px; padding-bottom: 3px; }
+  .guide-tabs button { min-height: 22px; padding: 1px 2px; }
+  .guide-row { padding-block: 4px; grid-template-rows: auto auto; grid-template-columns: auto 1fr auto; }
+  .guide-name { font-size: 11px; line-height: 13px; }
+  .guide-delta, .guide-count { font-size: 11px; grid-row: 2; }
+  .guide-count { grid-column: 3; }
+  .guide-mana { grid-area: 2 / 2; display: flex; flex-wrap: wrap; min-width: 0; }
   .guide-in-place summary > span, .guide-detail summary > span { display: block; float: none; }
 }

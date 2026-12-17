@@ -11,6 +11,13 @@ function stable(t: LiveDeckTracker, s: DeckScreen) { t.observe(s); return t.obse
 function tracker() { const t = new LiveDeckTracker(); t.setPool('pool', pool); return t }
 
 describe('live deck observation', () => {
+  it('suggests enlarging an unreadable tiny window and still accepts verified rows there', () => {
+    const t = tracker()
+    const mini = { ...screen(18, [['Campus Crier', 1]]), width: 480, height: 327 }
+    expect(t.observe({ ...mini, lines: [] }).message).toContain('Enlarge')
+    expect(stable(t, mini).message).toContain('Enlarge')
+    expect(stable(t, { ...mini, lines: screen(18, [['Campus Crier', 1], ['Plains', 17]]).lines }).status).toBe('live')
+  })
   it('reads separate quantity/name boxes, truncated titles, and automatic lands', () => {
     const parsed = parseDeckScreen(screen(23, [['Campus Crier', 1], ['Predictive Preparations', 1], ['Teyo, Lightshield Expert', 1], ['Germinate Recruits', 1], ['Koth of the Homestead', 1], ['Yuriko, Blade of the Mi...', 1], ['Plains', 17]]), names)
     expect(parsed.total).toBe(23)

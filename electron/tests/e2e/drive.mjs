@@ -937,7 +937,8 @@ try {
       await sleep(260)
       const issues = await page.evaluate(() => {
         const panel = document.querySelector('.draft-rail-panel').getBoundingClientRect()
-        const controls = ['#btnDeckbuildingSide', '#btnDismiss', '#guide-tab-add', '#guide-tab-cut', '.guide-arena-count']
+        const controls = ['#btnDeckbuildingSide', '#btnDismiss', '#guide-tab-add', '#guide-tab-cut', '.guide-arena-count',
+          '.guide-actions:not([hidden]) .guide-name', '.guide-actions:not([hidden]) .guide-delta']
         const clipped = controls.filter(s => {
           const el = document.querySelector(s)
           const r = el.getBoundingClientRect()
@@ -1113,7 +1114,7 @@ try {
   }
   await browser.disconnect()
 } catch (err) {
-  failures.push(err.stack ?? String(err))
+  failures.push(err?.stack ?? String(err))
 } finally {
   await stopApp()
   try {

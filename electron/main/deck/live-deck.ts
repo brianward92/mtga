@@ -140,9 +140,9 @@ export class LiveDeckTracker {
   }
 
   /** Call when leaving the deckbuilder even if its OCR feed stops immediately. */
-  invalidate(): DeckEditingState {
+  invalidate(message = 'Show Arena’s deck list to sync additions and cuts'): DeckEditingState {
     this.clearEvidence()
-    return this.value = { ...this.value, scannedCounts: {}, status: 'uncertain', message: 'Show Arena’s deck list to sync additions and cuts' }
+    return this.value = { ...this.value, scannedCounts: {}, status: 'uncertain', message }
   }
 
   /** Window-relative click fractions. Ignore menus, search/filter chrome, and overlay-owned clicks. */
@@ -179,8 +179,9 @@ export class LiveDeckTracker {
         message: permission ? 'Enable Screen Recording for live deck tracking' : 'Waiting for Arena’s deck to be visible' }
     }
     const raw = parseDeckScreen(screen, this.names)
+    const smallWindowHint = screen.width < 700 ? 'Enlarge Arena to read the deck list' : undefined
     if (raw.total === null) {
-      return this.invalidate()
+      return this.invalidate(smallWindowHint)
     }
     // Keep raw positions for actual clicks, but confirm each quantity on its
     // own. Vision often omits a different tiny quantity in each frame; that
@@ -259,6 +260,6 @@ export class LiveDeckTracker {
     // hidden rows as proof that the reopened deck is unchanged.
     const displayCounts = this.baselineTrusted ? candidate : { ...this.value.counts, ...candidate }
     return this.value = { counts: displayCounts, scannedCounts: { ...this.seen }, total: parsed.total, status: 'uncertain',
-      message: freshBasics ? 'Scroll Arena’s deck list to sync the remaining cards' : 'Scroll to Arena’s lands to check the mana base', observedAt: screen.at }
+      message: smallWindowHint ?? (freshBasics ? 'Scroll Arena’s deck list to sync the remaining cards' : 'Scroll to Arena’s lands to check the mana base'), observedAt: screen.at }
   }
 }
