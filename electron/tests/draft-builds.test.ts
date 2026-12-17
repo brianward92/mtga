@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { recommendDraftBuilds, draftManaPenalty, draftManaBase, landSources } from '../shared/draft-builds'
 import { arenaDeckText } from '../shared/sealed'
-import type { CardRow } from '../shared/state'
+import { DeckAdvisor } from '../shared/deck-advisor'
+import { EMPTY_STATE, type DraftState, type CardRow } from '../shared/state'
 function cards(color: string, count: number, quality = .8, over: Partial<CardRow> = {}): CardRow[] {
   return Array.from({ length: count }, (_, i) => ({ grpId: color.charCodeAt(0) * 100 + i,
     name: `${color} ${i}`, colors: color, colorIdentity: color, rarity: 'common',
@@ -108,4 +109,16 @@ describe('draft builds across color counts', () => {
     expect(result.builds[0].plan.statusByName.Unknown.close).toBe(false)
   })
 
+})
+
+it('suggests only rated pools and reuses the default draft plan as deck progress changes', () => {
+  const advisor = new DeckAdvisor()
+  const state: DraftState = { ...EMPTY_STATE, phase: 'complete', set: 'TRK', format: 'QuickDraft',
+    pool: [...cards('R', 14), ...cards('U', 13)] }
+  expect(advisor.suggestions(state)).toBeNull()
+  state.model = { ...state.model, state: 'ready' }
+  const result = advisor.suggestions(state)
+  expect(result?.builds[0].plan).toEqual(recommendDraftBuilds(state.pool).builds[0].plan)
+  expect(advisor.suggestions({ ...state, seq: 20, pool: structuredClone(state.pool) })).toBe(result)
+  expect(advisor.suggestions({ ...state, model: { ...state.model, state: 'no-set' } })).toBeNull()
 })

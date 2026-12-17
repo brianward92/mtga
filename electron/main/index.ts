@@ -39,8 +39,7 @@ import { StatusTray } from './status-tray'
 import type { DraftState, Prefs } from '../shared/state'
 import { calibrationFor, packLayout, sidebarSide, type CalibrationOp } from '../shared/layout'
 import { arenaDisplayOrder } from '../shared/display-order'
-import { buildDeck } from '../shared/deck-plan'
-import { isSealed, recommendSealed } from '../shared/sealed'
+import { DeckAdvisor } from '../shared/deck-advisor'
 
 // ---------------------------------------------------------------------------
 // Singletons
@@ -61,6 +60,7 @@ let quitCommitted = false
 let quitTimer: NodeJS.Timeout | null = null
 /** Pool & picks section of the rail: open by default during a draft. */
 const deckTracker = new LiveDeckTracker()
+const mirrorAdvisor = new DeckAdvisor()
 let lastSubmittedDeck: DraftState['submittedDeck'] = null
 let lastTrackedPool = ''
 let latestDeckScreen: unknown = null
@@ -291,7 +291,7 @@ function mirrorState(state: DraftState): void {
     const packSlots = layout
       ? ordered.map((card, i) => ({ grpId: card.grpId, rect: layout.cards[i]?.card })).filter(slot => slot.rect)
       : []
-    const plan = state.phase === 'complete' ? (isSealed(state.format, state.eventName) ? recommendSealed(state.pool).builds[0]?.plan ?? null : buildDeck(state.pool)) : null
+    const plan = mirrorAdvisor.suggestions(state)?.builds[0]?.plan ?? null
     writeFileSync(file, JSON.stringify({ ...state, arena, standAside: standAside.active, packSlots, plan, deckScreen: latestDeckScreen }))
   } catch { /* the mirror is best-effort */ }
 }

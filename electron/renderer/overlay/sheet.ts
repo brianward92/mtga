@@ -9,11 +9,11 @@
 import type { CardRow, PickRecord, DeckEditingState } from '../../shared/state'
 import { gradeTier, gradeOrdinal, poolRating } from '../../shared/grades'
 import { isBasicLand as isBasicLandCard } from '../../shared/cards'
-import { COLOR_NAMES, POOL_COLORS, poolSummary } from './hud-logic'
+import { COLOR_NAMES, POOL_COLORS, poolSummary, packMessage } from './hud-logic'
 import { escapeHtml, renderManaCost } from './shared'
 import type { Store } from './types'
-import { recommendDraftBuilds } from '../../shared/draft-builds'
-import { arenaDeckText, isSealed, recommendSealed, type SealedRecommendation } from '../../shared/sealed'
+import { DeckAdvisor } from '../../shared/deck-advisor'
+import { arenaDeckText, isSealed, type SealedRecommendation } from '../../shared/sealed'
 import { deckGuide, guideOrder, type DeckCounts, type GuideRow } from '../../shared/deck-guide'
 import { sheetShouldRender } from './visibility'
 import { bundleProvenance } from './model-tag'
@@ -311,7 +311,7 @@ export class Sheet {
   private renderedKey = ''
   private open = false
   private selected = 0
-  private sealedKey = ''
+  private advisor = new DeckAdvisor()
   private sealedResult: SealedRecommendation | null = null
   private lastStore: Store | null = null
   private sessionKey = ''
@@ -389,7 +389,7 @@ export class Sheet {
     // OCR timestamps advance even when nothing visible changed. Keep the same
     // nodes in that case so a click, hover or keyboard focus is not interrupted.
     const key = state.phase === 'complete'
-      ? JSON.stringify([state.phase, state.eventName, state.model.state, state.pool.map(c => [c.grpId, c.setPercentile, c.percentile]), this.selected, this.tab,
+      ? JSON.stringify([state.phase, state.eventName, state.format, state.set, state.model.state, state.model.modelId, state.model.message, state.pool.map(c => [c.grpId, c.unresolved, c.setPercentile, c.percentile]), this.selected, this.tab,
           observation?.counts, observation?.total, observation?.status, observation?.message, !!observation?.observedAt])
       : `${state.seq}:${state.phase}`
     if (key === this.renderedKey) return
@@ -405,21 +405,20 @@ export class Sheet {
     this.rating.className = `sheet-rating ${rating.grade ? `grade-${gradeTier(rating.grade as never)}` : 'grade-none'}`
     if (state.phase === 'complete') {
       const draft = !isSealed(state.format, state.eventName)
-      const sealedKey = JSON.stringify([state.eventName, state.pool.map(c => [c.grpId, c.setPercentile, c.percentile])])
-      if (sealedKey !== this.sealedKey) {
-        this.sealedKey = sealedKey
+      const suggestions = this.advisor.suggestions(state)
+      if (suggestions !== this.sealedResult) {
+        this.sealedResult = suggestions
         this.selected = 0
-        this.sealedResult = draft ? recommendDraftBuilds(state.pool) : recommendSealed(state.pool)
       }
-      const ready = state.model.state === 'ready'
-      const plan = ready ? this.sealedResult?.builds[this.selected]?.plan : null
+      const plan = suggestions?.builds[this.selected]?.plan
+      const loading = state.model.state === 'loading' || state.model.state === 'ready'
       if (plan && !this.tab) this.tab = deckGuide(plan, state.pool, counts).add.length ? 'add' : 'cut'
-      this.paint((ready && this.sealedResult ? sealedHtml(this.sealedResult, this.selected, plan ? guideHtml(plan, state.pool, counts, observation, this.tab) : '', draft)
-        : '<div class="s-group"><h3 class="sheet-h">Preparing suggested deck</h3><p class="deck-meta">Waiting for card ratings…</p></div>')
+      this.paint((suggestions ? sealedHtml(suggestions, this.selected, plan ? guideHtml(plan, state.pool, counts, observation, this.tab) : '', draft)
+        : `<div class="s-group"><h3 class="sheet-h">${loading ? 'Preparing suggested deck' : 'Deck suggestion unavailable'}</h3><p class="deck-meta">${escapeHtml(packMessage(state, true) || 'Waiting for the pool…')}</p></div>`)
         + `<details class="guide-pool guide-detail" data-detail-key="pool"><summary>Full pool <span>${state.pool.length} cards</span></summary>${poolHtml(state.pool, draft ? state.picks : [], plan?.statusByName ?? null)}</details>`
         + this.provenance(store))
     } else {
-      this.sealedKey = ''; this.sealedResult = null
+      this.sealedResult = null
       this.paint(poolHtml(state.pool, state.picks))
     }
   }
