@@ -11,12 +11,26 @@ type CardName = (grpId: number) => string | undefined
 interface Entity {
   instanceId: number
   grpId: number
+  type?: string
+  subtypes?: string[]
   visibility: string
   viewers?: number[]
   ownerSeatId: number
   controllerSeatId?: number
   cardTypes?: string[]
 }
+
+/** Tokens often have no entry in the printing catalog. Use public types,
+ * never the transient power/toughness, to group their hits by name. */
+function fallbackName(o: Entity): string {
+  if (o.type === 'GameObjectType_Token') {
+    const types = o.subtypes?.flatMap(s => /^SubType_[A-Za-z0-9_]+$/.test(s)
+      ? [s.slice('SubType_'.length).replaceAll('_', ' ')] : [])
+    if (types?.length) return types.join(' ') + ' token'
+  }
+  return `Arena #${o.grpId}`
+}
+
 interface State {
   type: string
   gameStateId: number
@@ -100,7 +114,7 @@ class Game {
         this.cards.delete(o.instanceId)
         continue
       }
-      const card = { grpId: o.grpId, name: this.name(o.grpId) ?? `Arena #${o.grpId}`,
+      const card = { grpId: o.grpId, name: this.name(o.grpId) ?? fallbackName(o),
         land: !!o.cardTypes?.includes('CardType_Land') }
       this.cards.set(o.instanceId, { card, seat: o.controllerSeatId ?? o.ownerSeatId })
     }

@@ -30,6 +30,22 @@ const end = {
 }
 
 describe('Limited review', () => {
+  it('labels damage from uncatalogued tokens using their public subtypes only', () => {
+    const log = new GameLog(id => id === 44 ? 'Named token' : undefined)
+    const token = { type: 'GameObjectType_Token', ownerSeatId: 1, visibility: 'Visibility_Public',
+      subtypes: ['SubType_Klingon', 'SubType_Warrior'] }
+    for (const line of [start, turn, message(3, {
+      gameObjects: [{ ...token, instanceId: 130, grpId: 106906 }, { ...token, instanceId: 131, grpId: 44 }],
+      annotations: [130, 131, 122].map(affectorId => ({
+        type: ['AnnotationType_DamageDealt'], affectorId, affectedIds: [2],
+        details: [{ key: 'damage', valueInt32: [2] }]
+      }))
+    }), message(4, end)]) log.readLine(line)
+    expect(log.games[0].turns[0].damage.map(d => d.source)).toEqual([
+      'Klingon Warrior token', 'Named token', 'Arena #14'
+    ])
+  })
+
   it('links later targets by stack instance and omits private, duplicate and undone selections', () => {
     const log = new GameLog(id => `Card ${id}`)
     const target = (affectorId: number, ...affectedIds: number[]) =>
