@@ -1240,6 +1240,8 @@ body.calibrating .draft-rail.open { display: none; }
 .guide-arena-count small { font-size: 10px; color: var(--text-2); font-weight: 500; }
 .guide-progress-label { margin-top: 2px; font-size: 10px; line-height: 14px; }
 .guide-progress-label strong { color: var(--accent); font-size: 11px; font-weight: 650; }
+.guide-progress-label.warning strong { color: var(--amber); }
+.guide-progress-label.warning + .guide-progress > span { background: var(--amber); }
 .guide-progress-label > span { color: var(--text-2); }
 .deck-guide[data-sync-status="uncertain"] .guide-progress-label strong,
 .deck-guide[data-sync-status="permission"] .guide-progress-label strong,

@@ -242,13 +242,17 @@ export function guideHtml(plan: DeckPlan, pool: readonly CardRow[], counts: Deck
   const syncLabel = status === 'live' ? 'Following Arena' : status === 'saved' ? 'Saved deck' : status === 'permission' ? 'Screen access needed' : status === 'uncertain' ? 'Sync needed' : 'Reading Arena…'
   const fallback = status === 'live' ? 'Click cards in Arena. This list updates automatically.' : status === 'saved' ? 'Open the deck to follow your next edits.' : status === 'permission' ? 'Allow Screen Recording for MTGA Draft Assistant in System Settings.' : 'Switch Arena to list view and scroll through the deck to sync.'
   const instruction = observation?.message || fallback
-  const matchedLabel = verified ? `${matched}/${plan.total} matched` : observation?.observedAt ? `${matched}/${plan.total} last read` : 'Waiting for deck'
+  const extras = verified && !adds && cuts > 0
+  const matchedLabel = !verified
+    ? observation?.observedAt ? `${matched}/${plan.total} last read` : 'Waiting for deck'
+    : extras ? `Cut ${cuts} extra ${cuts === 1 ? 'card' : 'cards'}`
+    : !adds && !complete ? 'Verify deck total' : `${matched}/${plan.total} matched`
   const inPlace = [...guide.add, ...guide.cut, ...guide.done].filter(r => r.current > 0 && r.target > 0).sort(guideOrder)
   return `<section class="deck-guide" data-testid="deck-guide" data-sync-status="${status}">
     <div class="guide-overview"><div class="guide-heading"><div class="guide-build"><span class="deck-lane">${escapeHtml(plan.laneLabel)}</span><span class="guide-build-label">${swap ? 'Swap preview' : 'Suggested deck'}</span></div><span class="guide-arena-count">${actual === null ? '—' : actual}<small> in Arena</small></span></div>
-    ${swap ? `<button class="undo-swap" type="button" data-swap="-1" title="Return to original list">↶ Undo · ${escapeHtml(swap.incoming.name)}</button>` : ''}
+    ${swap ? `<button class="undo-swap" type="button" data-swap="-1" title="Undo the last swap">↶ Undo · ${escapeHtml(swap.incoming.name)}</button>` : ''}
     ${profileHtml(plan, pool)}
-    <div class="guide-progress-label"><strong>${complete ? 'Deck matches ✓' : matchedLabel}</strong><span>${plan.spellCount} spells · ${plan.landCount} lands</span></div>
+    <div class="guide-progress-label${verified && !adds && !complete ? ' warning' : ''}"><strong>${complete ? 'Deck matches ✓' : matchedLabel}</strong><span>${plan.spellCount} spells · ${plan.landCount} lands</span></div>
     <div class="guide-progress${complete ? ' complete' : ''}" role="progressbar" aria-label="Suggested cards in place" aria-valuemin="0" aria-valuemax="${plan.total}" aria-valuenow="${matched}"><span style="width:${plan.total ? Math.min(100, 100 * matched / plan.total) : 0}%"></span></div>
     <div class="guide-sync ${verified ? 'verified' : 'pending'}" title="${escapeHtml(instruction)}"><span class="guide-sync-dot" aria-hidden="true"></span><strong>${syncLabel}</strong><span class="guide-sync-instruction">${escapeHtml(instruction)}</span></div>
     <div class="guide-tabs" role="tablist" aria-label="Changes to make in Arena">

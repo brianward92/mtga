@@ -26,7 +26,8 @@ describe('live deck guide rendering', () => {
   it('removes completed additions automatically, but still shows extra copies as cuts', () => {
     const obs = observation({ 'White first': 3, 'Blue card': 1, Plains: 1, 'Red extra': 1 })
     const html = guideHtml(plan, pool, obs.counts, obs, 'cut')
-    expect(html).toContain('4/4 matched')
+    expect(html).toContain('Cut 2 extra cards')
+    expect(html).not.toContain('4/4 matched')
     expect(html).toContain('Cut <b>2</b>')
     expect(html).toContain('Add <b>0</b>')
     expect(html).toContain('aria-label="3 of 2 copies in deck"')
@@ -39,6 +40,9 @@ describe('live deck guide rendering', () => {
     for (const status of ['live', 'saved'] as const) expect(guideHtml(plan, pool, counts, observation(counts, status))).toContain('Deck matches ✓')
     for (const status of ['scanning', 'uncertain', 'permission'] as const) expect(guideHtml(plan, pool, counts, observation(counts, status))).not.toContain('Deck matches ✓')
     expect(guideHtml(plan, pool, counts, { ...observation(counts), total: 6 })).not.toContain('Deck matches ✓')
+    expect(guideHtml(plan, pool, counts, { ...observation(counts), total: 6 })).toContain('Verify deck total')
+    const over = { ...counts, 'Red extra': 1 }
+    expect(guideHtml(plan, pool, over, observation(over, 'saved'))).toContain('Cut 1 extra card</strong>')
   })
 
   it('shows concrete sync instructions while counts are uncertain and escapes names/messages', () => {
