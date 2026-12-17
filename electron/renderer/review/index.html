@@ -26,13 +26,14 @@
       </div>
       <section class="chart">
         <div class="legend"><h2>Life totals</h2><span id="cursor"></span><span class="player">You</span><span class="opponent">Opponent</span></div>
-        <svg id="life" role="img" aria-label="Life totals by turn" viewBox="0 0 680 144" preserveAspectRatio="none"></svg>
+        <svg id="life" role="slider" tabindex="0" aria-label="Life totals by turn" aria-describedby="jump" viewBox="0 0 680 144" preserveAspectRatio="none"></svg>
+        <div id="jump">Click a turn to see its cards, or use the arrow keys and press Return.</div>
       </section>
       <div id="stats"></div>
       <details><summary>Opening hand</summary><div id="opening"></div></details>
       <section class="timeline">
         <h2>Turn history</h2>
-        <table><thead><tr><th>Turn</th><th>Your draws</th><th>Land played</th><th>Your spells</th><th>Their spells</th><th>Life</th></tr></thead><tbody></tbody></table>
+        <table><thead><tr><th>Turn</th><th>Your cards</th><th>Land played</th><th>Your spells</th><th>Their spells</th><th>Life</th></tr></thead><tbody></tbody></table>
       </section>
     </article>
   </main>

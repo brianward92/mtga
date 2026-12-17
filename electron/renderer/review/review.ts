@@ -1,4 +1,4 @@
-import type { GameReview, ReviewCard, ReviewReport, TurnReview } from '../../shared/review'
+import type { GameReview, ReviewCard, ReviewCast, ReviewReport, TurnReview } from '../../shared/review'
 
 declare global { interface Window { readGameReview(): Promise<ReviewReport> } }
 const el = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
@@ -42,10 +42,19 @@ function lifeChart(turns: TurnReview[]): void {
     draw('path', { d, class: key })
   }
   const marker = draw('line', { y1: 3, y2: 120, class: 'marker' })
+  let cursor = turns.length - 1
+  let selected = cursor
+  svg.setAttribute('aria-valuemin', String(turns[0].turn))
+  svg.setAttribute('aria-valuemax', String(turns.at(-1)!.turn))
   const update = (i: number) => {
+    cursor = i
+    const t = turns[i]
     marker.setAttribute('x1', String(x(i)))
     marker.setAttribute('x2', String(x(i)))
-    el('#cursor').textContent = `T${turns[i].turn}   ·   ${score(turns[i])}`
+    const text = `${t.mine ? 'You' : 'Opponent'}   ·   T${t.turn}   ·   ${score(t)}`
+    el('#cursor').textContent = text
+    svg.setAttribute('aria-valuenow', String(t.turn))
+    svg.setAttribute('aria-valuetext', text)
   }
   const step = Math.ceil(turns.length / 8)
   turns.forEach((t, i) => {
@@ -53,17 +62,44 @@ function lifeChart(turns: TurnReview[]): void {
       draw('text', { x: x(i), y: 139, 'text-anchor': 'middle' }, 'T' + t.turn)
     }
   })
-  svg.onpointermove = e => {
+  const locate = (e: MouseEvent) => {
     const box = svg.getBoundingClientRect()
     const fraction = ((e.clientX - box.left) / box.width * 680 - 36) / 630
-    update(Math.round(Math.min(1, Math.max(0, fraction)) * (turns.length - 1)))
+    return Math.round(Math.min(1, Math.max(0, fraction)) * (turns.length - 1))
   }
-  svg.onpointerleave = () => update(turns.length - 1)
-  update(turns.length - 1)
+  const jump = (i: number) => {
+    selected = i
+    update(i)
+    const row = el<HTMLTableSectionElement>('tbody').rows[i]
+    row.focus({ preventScroll: true })
+    row.scrollIntoView({ block: 'center' })
+  }
+  svg.onpointermove = e => update(locate(e))
+  svg.onpointerleave = () => update(selected)
+  svg.onclick = e => jump(locate(e))
+  svg.onkeydown = e => {
+    switch (e.key) {
+      case 'ArrowDown': case 'ArrowLeft': selected = Math.max(0, cursor - 1); break
+      case 'ArrowUp': case 'ArrowRight': selected = Math.min(turns.length - 1, cursor + 1); break
+      case 'Home': selected = 0; break
+      case 'End': selected = turns.length - 1; break
+      case 'Enter': jump(cursor); break
+      default: return
+    }
+    e.preventDefault()
+    update(selected)
+  }
+  update(selected)
 }
 
-function cardList(cards: ReviewCard[]) {
-  return cards.map(c => tag('span', c.name, c.land ? 'land' : 'spell'))
+function card(c: ReviewCard, label?: string) {
+  const node = tag('span', c.name, c.land ? 'land' : 'spell')
+  if (label) node.prepend(tag('small', label))
+  return node
+}
+
+function cast(c: ReviewCast) {
+  return card(c, c.from && `From ${c.from.toLowerCase()}`)
 }
 
 function select(game: GameReview, button: HTMLButtonElement): void {
@@ -91,16 +127,20 @@ function select(game: GameReview, button: HTMLButtonElement): void {
     cell.append(tag('small', label), tag('b', String(value)))
     stats.append(cell)
   }
-  el('#opening').replaceChildren(...cardList(opening))
+  el('#opening').replaceChildren(...opening.map(c => card(c)))
   el('details').hidden = !opening.length
   const body = el('tbody')
   body.replaceChildren()
   for (const t of turns) {
     const row = tag('tr')
+    row.tabIndex = -1
     row.append(tag('th', (t.mine ? 'You ' : 'Opp ') + t.turn, t.mine ? 'player' : 'opponent'))
-    for (const cards of [t.draws, t.lands, t.spells, t.opponentSpells]) {
+    for (const nodes of [
+      [...t.draws.map(c => card(c, 'Draw')), ...t.moves.map(c => card(c, c.action))],
+      t.lands.map(c => card(c)), t.spells.map(cast), t.opponentSpells.map(cast)
+    ]) {
       const cell = tag('td')
-      cell.append(...cardList(cards))
+      cell.append(...nodes)
       row.append(cell)
     }
     row.append(tag('td', score(t)))

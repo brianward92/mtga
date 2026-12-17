@@ -47,6 +47,8 @@ h2 { font-size:16px; letter-spacing:-.2px }
 .legend h2 { margin-right:auto }
 .legend span:not(#cursor)::before { display:inline-block; content:""; width:8px; height:8px; margin-right:6px; border-radius:50%; background:currentColor }
 #cursor { color:var(--muted) }
+#jump { margin-top:10px; color:var(--muted); font-size:11px }
+#life:focus-visible { outline:2px solid var(--aqua); outline-offset:4px }
 .rule { stroke:#304058; stroke-dasharray:3 4 }
 .marker { stroke:#bcd3ff55 }
 #life text { fill:var(--muted); font-size:11px }
@@ -73,7 +75,11 @@ th:last-child, td:last-child { width:11%; text-align:right }
 tbody th { white-space:nowrap }
 thead { position:sticky; top:-26px; background:#111b2a }
 tbody tr:hover { background-color:#23344c }
+tbody tr:focus { background:#16333d; outline:none; box-shadow:inset 2px 0 var(--aqua) }
+tbody tr { scroll-margin-top:58px }
 td span { display:block }
+td span + span { margin-top:6px }
+td small { margin:0; font-size:10px; font-weight:650; color:#8fcabb }
 .land { color:#b2cbeb }
 @media(max-width:900px) {
   nav button { font-size:12px }
