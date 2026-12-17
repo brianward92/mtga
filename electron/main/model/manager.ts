@@ -149,10 +149,12 @@ export class ModelManager {
     this.loading = (async () => {
       let model: DraftFM | undefined
       try {
+        const start = performance.now()
         const old = this.loaded
         model = await DraftFM.load(this.index!.modelDir, set, format, bundle.assetsPath, bundle)
         const baseline = await this.curveFor(model, set, format, assetsDigest(bundle.assetsPath))
         this.loaded = { key, model, baseline, curve: baseline.slice().sort(), inFlight: new Set(), rowByGrp: bundle.rowByGrp }
+        console.log(`[Model] ${set}: ${model.modelId} ${format} ready in ${(performance.now() - start).toFixed(1)} ms`)
         this.lastError = null
         this.failedKey = null
         // Retire the previous model only after the new one is in place, and

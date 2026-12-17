@@ -176,6 +176,7 @@ const cache = new Map<string, SetBundle | null>()
 export function loadSetBundle(root: string, set: string): SetBundle | null {
   const key = `${root}:${set}`
   if (cache.has(key)) return cache.get(key)!
+  const start = performance.now()
   const dir = join(root, 'sets', set)
   const assetsPath = join(dir, 'assets.npz')
   if (!existsSync(assetsPath)) { cache.set(key, null); return null }
@@ -235,6 +236,7 @@ export function loadSetBundle(root: string, set: string): SetBundle | null {
   const bundle: SetBundle = {
     set, dir, assetsPath, picksPerPack, manifestHash, scryfallUpdatedAt, cards, ...identity
   }
+  console.log(`[Bundle] ${set}: ${names.length} rows, ${cards.size} Arena IDs in ${(performance.now() - start).toFixed(1)} ms`)
   cache.set(key, bundle)
   return bundle
 }
