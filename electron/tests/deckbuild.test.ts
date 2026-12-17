@@ -141,6 +141,7 @@ describe('deckHtml', () => {
     expect(html).toContain('&lt;b&gt;playable&lt;/b&gt;')
     expect(html).not.toContain('<b>playable</b>')
     // The seam between model output and our own heuristics stays on screen.
-    expect(html).toContain("Order is the model's")
+    expect(html).toContain('DraftFM rates cards')
+    expect(html).toContain('The builder balances the curve, creatures and mana')
   })
 })
