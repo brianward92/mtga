@@ -15,14 +15,20 @@ export default defineConfig({
   preload: {
     build: {
       outDir: 'dist/preload',
-      rollupOptions: { input: { preload: resolve(__dirname, 'renderer/preload.ts') } }
+      rollupOptions: { input: {
+        preload: resolve(__dirname, 'renderer/preload.ts'),
+        review: resolve(__dirname, 'renderer/review/preload.ts')
+      } }
     }
   },
   renderer: {
     root: 'renderer',
     build: {
       outDir: 'dist/renderer',
-      rollupOptions: { input: { overlay: resolve(__dirname, 'renderer/overlay/index.html') } }
+      rollupOptions: { input: {
+        overlay: resolve(__dirname, 'renderer/overlay/index.html'),
+        review: resolve(__dirname, 'renderer/review/index.html')
+      } }
     }
   }
 })

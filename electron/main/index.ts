@@ -36,6 +36,7 @@ import { OverlayGeometrySync } from './overlay/geometry-sync'
 import { badgesAreLive, isDraftScene, wantsOverlayContent, type OverlayActivity } from './overlay/activity-policy'
 import { loadPrefs, savePrefs } from './prefs'
 import { StatusTray } from './status-tray'
+import { openGameReview } from './review/window'
 import type { DraftState, Prefs } from '../shared/state'
 import { calibrationFor, packLayout, sidebarSide, type CalibrationOp } from '../shared/layout'
 import { arenaDisplayOrder } from '../shared/display-order'
@@ -485,6 +486,7 @@ function openScreenRecordingSettings(): void {
 
 function setupTray(): void {
   tray = new StatusTray({
+    reviewGames: () => openGameReview(() => logWatcher?.logFiles().reverse() ?? []),
     toggleOverlay: toggleRequestedOverlay,
     toggleBadges: () => pushPrefs(savePrefs({ badges: !loadPrefs().badges })),
     toggleHud: () => pushPrefs(savePrefs({ hud: !loadPrefs().hud })),

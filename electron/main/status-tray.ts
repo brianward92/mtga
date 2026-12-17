@@ -17,6 +17,7 @@ interface TrayState {
 }
 
 interface TrayActions {
+  reviewGames: () => void
   toggleOverlay: () => void
   toggleBadges: () => void
   toggleHud: () => void
@@ -74,6 +75,7 @@ export class StatusTray {
     const menu = Menu.buildFromTemplate([
       { label: modelLabel(s.draft), enabled: false },
       { label: draftLabel(s.draft, s.arenaFound), enabled: false },
+      { label: 'Review Limited Games…', click: () => this.actions.reviewGames() },
       { type: 'separator' },
       { label: s.overlayHidden ? 'Show Overlay' : 'Hide Overlay', accelerator: 'CommandOrControl+Shift+O', click: () => this.actions.toggleOverlay() },
       { label: 'Card Badges', type: 'checkbox', checked: s.prefs.badges, click: () => this.actions.toggleBadges() },

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Limited review</title>
+  <link rel="stylesheet" href="./review.css">
+</head>
+<body>
+  <aside>
+    <header><svg width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true">
+      <path d="M2 8 13 2l11 6-11 6z" fill="#8cf2dc"/>
+      <path d="m2 13 11 6 11-6M2 18l11 6 11-6" stroke="#8cf2dc" stroke-width="2"/></svg>
+      <strong>DraftFM</strong></header>
+    <div class="group">Recent games</div>
+    <nav aria-label="Game history"></nav>
+    <footer><button id="refresh">Refresh games</button><small>From Arena logs on this Mac</small></footer>
+  </aside>
+  <main>
+    <p role="status">Reading Arena logs…</p>
+    <article hidden>
+      <div class="lead">
+        <div><div id="event" class="group"></div><h1></h1></div>
+        <div id="score"></div>
+      </div>
+      <section class="chart">
+        <div class="legend"><h2>Life totals</h2><span id="cursor"></span><span class="player">You</span><span class="opponent">Opponent</span></div>
+        <svg id="life" role="img" aria-label="Life totals by turn" viewBox="0 0 680 144" preserveAspectRatio="none"></svg>
+      </section>
+      <div id="stats"></div>
+      <details><summary>Opening hand</summary><div id="opening"></div></details>
+      <section class="timeline">
+        <h2>Turn history</h2>
+        <table><thead><tr><th>Turn</th><th>Your draws</th><th>Land played</th><th>Your spells</th><th>Their spells</th><th>Life</th></tr></thead><tbody></tbody></table>
+      </section>
+    </article>
+  </main>
+  <script type="module" src="./review.ts"></script>
+</body>
+</html>

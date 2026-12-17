@@ -1,0 +1,84 @@
+:root {
+  color-scheme:dark;
+  --ink:#edf3ff;
+  --muted:#9daec7;
+  --line:#27354a;
+  --aqua:#7bf1d1;
+  --rose:#ff977f;
+  font:14px/1.42 -apple-system, system-ui, sans-serif;
+  font-variant-numeric:tabular-nums;
+  color:var(--ink);
+  background:#0c111b;
+}
+* { box-sizing:border-box }
+body { margin:0; display:grid; grid-template-columns:clamp(196px,22vw,242px) 1fr; height:100vh }
+aside { display:flex; flex-direction:column; min-height:0; padding:25px 12px 18px; border-right:1px solid var(--line); background:#0d1320 }
+header { display:flex; gap:10px; align-items:center; font-size:20px; letter-spacing:-.45px; padding:2px 10px 32px }
+.group, th, #stats small, #score small { font-weight:650; text-transform:uppercase; letter-spacing:1.25px; font-size:10px; color:var(--muted) }
+aside .group { padding:0 10px 12px }
+nav { overflow:auto; flex-grow:1 }
+button { color:inherit; font:inherit; cursor:pointer; border:1px solid transparent; background:none; border-radius:10px; width:100% }
+nav button { display:flex; text-align:left; padding:12px 9px; align-items:center; gap:10px; margin-bottom:6px; font-size:13px }
+nav b { background:#283447; border-radius:50%; width:31px; line-height:31px; font-size:13px; text-align:center; flex:none }
+nav .Win { color:var(--aqua); background:#17463f }
+nav .Loss { color:var(--rose); background:#4e2d30 }
+button:hover { background:#1a2436 }
+button[aria-pressed=true] { border-color:#366164; background:linear-gradient(110deg,#19353c,#152335) }
+small { color:var(--muted); display:block; font-size:12px; margin-top:3px }
+footer { padding:12px 4px 0; text-align:center }
+footer button { padding:9px; margin-bottom:7px; border-color:#374964; font-weight:600 }
+footer small { font-size:11px }
+main { overflow:auto; padding:26px clamp(16px,3vw,46px); background:radial-gradient(ellipse at 85% 0,#1a2e45 0%,transparent 60%) }
+[role=status]:empty { display:none }
+[role=status] { padding:20px; background:#213046; border-radius:12px }
+article { max-width:1100px; margin:0 auto }
+.lead, .legend { display:flex; align-items:center; justify-content:space-between; gap:16px }
+#event { color:var(--aqua); font-size:11px }
+h1, h2 { margin:0 }
+h1 { font-size:32px; margin-top:1px; letter-spacing:-.9px }
+h2 { font-size:16px; letter-spacing:-.2px }
+#score { color:#647695; text-align:right; font-size:26px; line-height:1.2 }
+.player { color:var(--aqua) }
+.opponent { color:var(--rose) }
+.chart, details { background:linear-gradient(125deg,#182338,#121c2d); border:1px solid #2a3a52; border-radius:15px; padding:16px 20px; margin:16px 0 }
+.chart { box-shadow:0 10px 35px #04071030 }
+#life { margin-top:10px; width:100%; height:145px; overflow:visible; cursor:crosshair; display:block }
+.legend { font-size:12px; font-weight:600 }
+.legend h2 { margin-right:auto }
+.legend span:not(#cursor)::before { display:inline-block; content:""; width:8px; height:8px; margin-right:6px; border-radius:50%; background:currentColor }
+#cursor { color:var(--muted) }
+.rule { stroke:#304058; stroke-dasharray:3 4 }
+.marker { stroke:#bcd3ff55 }
+#life text { fill:var(--muted); font-size:11px }
+.life { color:var(--aqua) }
+.opponentLife { color:var(--rose) }
+#life path { fill:none; stroke:currentColor; stroke-width:2.6; stroke-linejoin:round }
+#life path.opponentLife { stroke-dasharray:7 3 }
+#life circle { fill:currentColor; stroke:#0f1928; stroke-width:1.5 }
+#stats { display:grid; grid-template-columns:repeat(4,1fr); margin:22px 0 }
+#stats div { padding-left:18px; border-left:1px solid var(--line) }
+#stats div:first-child { padding-left:5px; border:none }
+#stats b { font-size:22px; font-weight:620 }
+details { padding:0; border-radius:10px; font-size:13px }
+summary { padding:11px 15px; cursor:pointer; font-weight:600 }
+summary::marker { color:var(--aqua) }
+#opening { padding:0 15px 14px; display:flex; flex-wrap:wrap; gap:6px }
+#opening span { background:#253854; padding:4px 10px; border-radius:6px }
+.timeline { margin-top:22px }
+table { width:100%; border-collapse:collapse; margin-top:8px; font-size:12.5px; table-layout:fixed }
+th, td { text-align:left; padding:10px 6px; border-bottom:1px solid var(--line); overflow-wrap:anywhere }
+th { font-size:10px; letter-spacing:.8px }
+th:first-child { width:12% }
+th:last-child, td:last-child { width:11%; text-align:right }
+tbody th { white-space:nowrap }
+thead { position:sticky; top:-26px; background:#111b2a }
+tbody tr:hover { background-color:#23344c }
+td span { display:block }
+.land { color:#b2cbeb }
+@media(max-width:900px) {
+  nav button { font-size:12px }
+  #stats div { padding-left:10px }
+  table { font-size:12px }
+  th { font-size:9px; letter-spacing:.45px }
+  #event { font-size:10px }
+}

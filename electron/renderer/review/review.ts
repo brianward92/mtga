@@ -1,0 +1,138 @@
+import type { GameReview, ReviewCard, ReviewReport, TurnReview } from '../../shared/review'
+
+declare global { interface Window { readGameReview(): Promise<ReviewReport> } }
+const el = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
+function tag<K extends keyof HTMLElementTagNameMap>(type: K, text = '', css = '') {
+  const node = document.createElement(type)
+  node.textContent = text
+  node.className = css
+  return node
+}
+
+const score = (t: TurnReview) => `${t.life ?? '–'} / ${t.opponentLife ?? '–'}`
+function lifeChart(turns: TurnReview[]): void {
+  const svg = document.querySelector<SVGSVGElement>('#life')!
+  svg.replaceChildren()
+  function draw(type: string, attrs: Record<string, number | string>, text = '') {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', type)
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value))
+    node.textContent = text
+    svg.append(node)
+    return node
+  }
+  const totals = turns.flatMap(t => [t.life ?? 0, t.opponentLife ?? 0])
+  const min = Math.min(0, ...totals)
+  const max = Math.max(1, ...totals)
+  const x = (i: number) => 36 + 630 * i / Math.max(turns.length - 1, 1)
+  const y = (v: number) => 10 + 104 * (max - v) / (max - min)
+  for (const v of new Set([max, Math.round((max + min) / 2), min])) {
+    draw('line', { x1: 36, x2: 666, y1: y(v), y2: y(v), class: 'rule' })
+    draw('text', { x: 22, y: y(v) + 4, 'text-anchor': 'end' }, String(v))
+  }
+  for (const key of ['opponentLife', 'life'] as const) {
+    let d = ''
+    turns.forEach((t, i) => {
+      const v = t[key]
+      if (v === null) return
+      d += (i && turns[i - 1][key] !== null ? 'L' : 'M') + x(i) + ',' + y(v)
+      if (v !== turns[i - 1]?.[key] || i === turns.length - 1) {
+        draw('circle', { cx: x(i), cy: y(v), r: 3.6, class: key })
+      }
+    })
+    draw('path', { d, class: key })
+  }
+  const marker = draw('line', { y1: 3, y2: 120, class: 'marker' })
+  const update = (i: number) => {
+    marker.setAttribute('x1', String(x(i)))
+    marker.setAttribute('x2', String(x(i)))
+    el('#cursor').textContent = `T${turns[i].turn}   ·   ${score(turns[i])}`
+  }
+  const step = Math.ceil(turns.length / 8)
+  turns.forEach((t, i) => {
+    if (i % step === 0 || (i === turns.length - 1 && i % step >= step / 2)) {
+      draw('text', { x: x(i), y: 139, 'text-anchor': 'middle' }, 'T' + t.turn)
+    }
+  })
+  svg.onpointermove = e => {
+    const box = svg.getBoundingClientRect()
+    const fraction = ((e.clientX - box.left) / box.width * 680 - 36) / 630
+    update(Math.round(Math.min(1, Math.max(0, fraction)) * (turns.length - 1)))
+  }
+  svg.onpointerleave = () => update(turns.length - 1)
+  update(turns.length - 1)
+}
+
+function cardList(cards: ReviewCard[]) {
+  return cards.map(c => tag('span', c.name, c.land ? 'land' : 'spell'))
+}
+
+function select(game: GameReview, button: HTMLButtonElement): void {
+  for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-pressed', String(button === b))
+  const { turns, opening, result } = game
+  const final = turns.at(-1)!
+  el('article').hidden = false
+  el('main').scrollTop = 0
+  const position = game.onPlay === null ? '' : game.onPlay ? 'On the play' : 'On the draw'
+  el('#event').textContent = [game.event, position, game.partial && 'Partial log'].filter(Boolean).join('   /   ')
+  el('h1').textContent = `${result} in ${final.turn} ${final.turn === 1 ? 'turn' : 'turns'}`
+  el('#score').replaceChildren(tag('b', String(final.life ?? '–'), 'player'), tag('span', ' / '),
+    tag('b', String(final.opponentLife ?? '–'), 'opponent'), tag('small', 'Final life'))
+  lifeChart(turns)
+  const draws = turns.flatMap(t => t.draws)
+  const stats = el('#stats')
+  stats.replaceChildren()
+  for (const [label, value] of [
+    ['Lands kept', opening.length ? opening.filter(c => c.land).length + ' / ' + opening.length : '–'],
+    ['Lands drawn', draws.length ? draws.filter(c => c.land).length + ' / ' + draws.length : '–'],
+    ['Lands played', turns.flatMap(t => t.lands).length],
+    ['Spells cast', turns.flatMap(t => t.spells).length]
+  ] as const) {
+    const cell = tag('div')
+    cell.append(tag('small', label), tag('b', String(value)))
+    stats.append(cell)
+  }
+  el('#opening').replaceChildren(...cardList(opening))
+  el('details').hidden = !opening.length
+  const body = el('tbody')
+  body.replaceChildren()
+  for (const t of turns) {
+    const row = tag('tr')
+    row.append(tag('th', (t.mine ? 'You ' : 'Opp ') + t.turn, t.mine ? 'player' : 'opponent'))
+    for (const cards of [t.draws, t.lands, t.spells, t.opponentSpells]) {
+      const cell = tag('td')
+      cell.append(...cardList(cards))
+      row.append(cell)
+    }
+    row.append(tag('td', score(t)))
+    body.append(row)
+  }
+}
+
+async function refresh(): Promise<void> {
+  const status = el('[role=status]')
+  const refreshButton = el<HTMLButtonElement>('#refresh')
+  refreshButton.disabled = true
+  try {
+    const { games, unreadable } = await window.readGameReview()
+    const nav = el('nav')
+    nav.replaceChildren()
+    el('article').hidden = true
+    status.textContent = unreadable ? 'One or more Arena log files could not be read. Try refreshing.' :
+      games.length ? '' : 'No completed Limited games found. Enable Detailed Logs in Arena, finish a game, then refresh.'
+    games.forEach((g, i) => {
+      const button = tag('button')
+      const label = tag('div')
+      label.append(tag('strong', g.event), tag('small', `${g.turns.at(-1)!.turn} turns · ${score(g.turns.at(-1)!)} life`))
+      button.append(tag('b', g.result[0], g.result), label)
+      button.onclick = () => select(g, button)
+      nav.append(button)
+      if (!i) select(g, button)
+    })
+  } catch {
+    status.textContent = 'Could not load games. Check Arena log access and refresh.'
+  } finally {
+    refreshButton.disabled = false
+  }
+}
+el('#refresh').onclick = refresh
+void refresh()
