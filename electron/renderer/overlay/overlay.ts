@@ -130,35 +130,33 @@ function currentLayout(): PackLayout | null {
 // Cursor: rail interactivity + pack-cell hover
 // ---------------------------------------------------------------------------
 
-// Keep the card readable while crossing a gutter or moving onto the rail.
-// Start only one timer so continuous movement outside the grid still clears it.
-let hoverExit: number | undefined
-function cancelHoverExit(): void {
-  window.clearTimeout(hoverExit)
-  hoverExit = undefined
+// Ignore cards crossed en route to the rail. A short dwell still beats
+// Arena's preview, and a longer exit grace covers the gap to the sidebar.
+let pendingCell: number | undefined
+let hoverTimer: number | undefined
+function cancelPendingHover(): void {
+  window.clearTimeout(hoverTimer)
+  hoverTimer = undefined
+  pendingCell = undefined
 }
 
 function setHoverCell(cell: number): void {
-  if (cell < 0) {
-    if (store.hoverCell >= 0 && hoverExit === undefined) {
-      hoverExit = window.setTimeout(() => {
-        hoverExit = undefined
-        store.hoverCell = -1
-        schedule()
-      }, 220)
-    }
-    return
-  }
-  cancelHoverExit()
+  if (cell === pendingCell) return
+  cancelPendingHover()
   if (cell === store.hoverCell || store.calibrate.active) return
-  store.hoverCell = cell
-  schedule()
+  pendingCell = cell
+  hoverTimer = window.setTimeout(() => {
+    pendingCell = undefined
+    hoverTimer = undefined
+    store.hoverCell = cell
+    schedule()
+  }, cell < 0 ? 220 : 65)
 }
 
 document.addEventListener('mousemove', e => {
   const el = document.elementFromPoint(e.clientX, e.clientY)
   const blocksPackHover = railInteraction.handlePointerMove(el, e.clientX, e.clientY)
-  if (blocksPackHover || store.calibrate.active) { cancelHoverExit(); return }
+  if (blocksPackHover || store.calibrate.active) { cancelPendingHover(); return }
   const layout = currentLayout()
   if (!layout) { setHoverCell(-1); return }
   setHoverCell(hoveredCardIndex({ x: e.clientX, y: e.clientY }, layout.cards.map(s => s.card)))
@@ -179,7 +177,7 @@ function onState(raw: unknown): void {
   if (next.phase === 'complete' && store.state.phase !== 'complete') resetSheetScroll = true
   store.state = next
   if (packChanged) {
-    cancelHoverExit()
+    cancelPendingHover()
     store.hoverCell = -1
     // Main resets the detector on the same transition; clear the old pack's
     // preview synchronously so it cannot hide the new pack’s badges.
@@ -227,13 +225,14 @@ function onCalibrate(raw: unknown): void {
   }
   if (sameCalibrateState(store.calibrate, next)) return
   store.calibrate = next
-  if (store.calibrate.active) store.hoverCell = -1
+  if (store.calibrate.active) { cancelPendingHover(); store.hoverCell = -1 }
   schedule()
 }
 
 function onCommand(raw: unknown): void {
   const cmd = raw as OverlayCommand | null
   switch (cmd?.name) {
+    case 'read-sidebar': cancelPendingHover(); break
     case 'hover-card': {
       const cell = (cmd.data as { cell?: number })?.cell
       if (typeof cell === 'number' && Number.isInteger(cell) && cell >= -1 && cell < store.state.cards.length) setHoverCell(cell)

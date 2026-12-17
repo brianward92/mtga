@@ -814,6 +814,8 @@ try {
     const r = document.querySelector(S.sheetBody).getBoundingClientRect()
     return { x: r.x + r.width / 2, y: r.y + Math.min(40, r.height / 2) }
   }, SEL)
+  // Cross another card without stopping to inspect it.
+  await page.mouse.move(rect.x + 130, rect.y)
   await page.mouse.move(sheetBodyPoint.x, sheetBodyPoint.y)
   await sleep(400)
   const artOnRail = await page.$eval(SEL.hudPickImage, img => img.getAttribute('src'))

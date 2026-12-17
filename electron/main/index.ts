@@ -129,6 +129,7 @@ function syncSidebarPointer(local: { x: number; y: number }): void {
   setOverlayInteractive(overlay, action === 'claim')
   if (E2E) return
   if (action === 'claim') {
+    send('overlay:command', { name: 'read-sidebar' })
     // Windowed Unity can freeze its last preview when it loses focus. Give
     // Arena a hover-exit move first, without warping the physical pointer.
     poller.dismissHover()
