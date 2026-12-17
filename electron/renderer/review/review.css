@@ -39,7 +39,7 @@ footer button:disabled { opacity:.55; cursor:wait }
 #save:hover { background:#20464b }
 footer small { font-size:11px }
 main { overflow:auto; padding:26px clamp(16px,3vw,46px); background:radial-gradient(ellipse at 85% 0,#1a2e45 0%,transparent 60%) }
-[role=status]:empty { display:none }
+[role=status]:empty, #reason:empty { display:none }
 [role=status] { padding:20px; background:#213046; border-radius:12px }
 article { max-width:1100px; margin:0 auto }
 .lead, .legend { display:flex; align-items:center; justify-content:space-between; gap:16px }

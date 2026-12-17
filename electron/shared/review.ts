@@ -44,6 +44,7 @@ export interface GameReview {
   event: string
   deck?: ReviewDeck
   result: 'Win' | 'Loss' | 'Draw'
+  concededBy?: 'you' | 'opponent'
   onPlay: boolean | null
   partial: boolean
   opening: ReviewCard[]

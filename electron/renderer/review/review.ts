@@ -134,6 +134,8 @@ function select(game: GameReview, games: GameReview[], turnIndex?: number): void
   const position = game.onPlay === null ? '' : game.onPlay ? 'On the play' : 'On the draw'
   el('#event').textContent = [game.event, position, game.partial && 'Partial log'].filter(Boolean).join('   /   ')
   el('h1').textContent = `${result} in ${final.turn} ${final.turn === 1 ? 'turn' : 'turns'}`
+  el('#reason').textContent = game.concededBy === 'you' ? 'You conceded' :
+    game.concededBy === 'opponent' ? 'Opponent conceded' : ''
   el('#score').replaceChildren(tag('b', String(final.life ?? '–'), 'player'), tag('span', ' / '),
     tag('b', String(final.opponentLife ?? '–'), 'opponent'), tag('small', 'Final life'))
   showPool(games, game, (target, index) => select(target, games, index))

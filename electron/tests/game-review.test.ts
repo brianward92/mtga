@@ -31,6 +31,18 @@ const end = {
 }
 
 describe('Limited review', () => {
+  it('only attributes concessions recorded in the game result, regardless of the life lead', () => {
+    for (const [team, reason, who] of [[22, 'Concede', 'opponent'], [11, 'Concede', 'you'], [22, 'Game', undefined]]) {
+      const log = new GameLog(() => undefined)
+      const finish = message(3, { gameInfo: { ...end.gameInfo, results: [
+        { scope: 'MatchScope_Game', result: 'ResultType_WinLoss', winningTeamId: team, reason: 'ResultReason_' + reason },
+        { scope: 'MatchScope_Match', result: 'ResultType_WinLoss', winningTeamId: 11, reason: 'ResultReason_Concede' }
+      ] } })
+      for (const line of [start, turn, finish]) log.readLine(line)
+      expect(log.games[0].concededBy).toBe(who)
+    }
+  })
+
   it('keeps the submitted main deck and groups only matching pools with the same format', () => {
     const pools = new ReviewPools(id => ({ 1: 'Swamp', 2: 'Island', 3: 'Drone' }[id]))
     const first = { deckCards: [1, 3, 3], sideboardCards: [4] }

@@ -42,7 +42,7 @@ interface State {
     gameNumber?: number
     superFormat?: string
     stage?: string
-    results?: Array<{ scope: string; result: string; winningTeamId?: number }>
+    results?: Array<{ scope: string; result: string; winningTeamId?: number; reason?: string }>
   }
   players?: Array<{ systemSeatNumber: number; teamId?: number; lifeTotal?: number }>
   turnInfo?: { turnNumber?: number; activePlayer?: number; phase?: string }
@@ -229,6 +229,8 @@ class Game {
     const first = this.turns[0]
     return { event, partial: this.partial, opening: this.opening, turns: this.turns,
       onPlay: first?.turn === 1 ? first.mine : null,
+      ...(result.reason === 'ResultReason_Concede' && result.result !== 'ResultType_Draw'
+        ? { concededBy: result.winningTeamId === this.team ? 'opponent' : 'you' } : {}),
       result: result.result === 'ResultType_Draw' ? 'Draw' : result.winningTeamId === this.team ? 'Win' : 'Loss' }
   }
 }
