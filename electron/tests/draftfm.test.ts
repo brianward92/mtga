@@ -150,3 +150,33 @@ describe('DraftFM (bundled v1.0 + DSK assets)', () => {
     await model.release()
   }, 30000)
 })
+
+it('uses identical pack logits and grade context with a learned pack size, even after switching sets', async () => {
+  const cache = mkdtempSync(join(tmpdir(), 'scores-'))
+  try {
+    const manager = new ModelManager(cache, ROOT)
+    const loaded = (await manager.ensure('DSK', 'QuickDraft'))!
+    const pack = [92188, 92176, 92380, 92161, 99999999]
+    const fixture = JSON.parse(readFileSync(FIX, 'utf8'))
+    for (const { pool, pack_number, pick_number } of fixture.cases) {
+      for (const size of [14, 15]) {
+        const direct = await loaded.model.scorePack(pack, pool, pack_number, pick_number, size)
+        const actual = (await manager.score('DSK', 'QuickDraft', pack, pool, pack_number, pick_number, size))!.cards
+        const logits = await loaded.model.setLogits(pool, pack_number, pick_number, size)
+        const sorted = logits.slice().sort()
+        expect(actual.map(c => c.grpId)).toEqual(direct.map(c => c.grpId))
+        direct.forEach((ref, i) => {
+          if (ref.ev === null) return expect(actual[i].percentile).toBeNull()
+          expect(actual[i].ev).toBeCloseTo(ref.ev, 4)
+          expect(actual[i].prob).toBeCloseTo(ref.prob!, 5)
+          expect(actual[i].percentile).toBe(percentileOf(logits[loaded.rowByGrp.get(ref.grpId)!], sorted))
+        })
+      }
+    }
+    expect(manager.intrinsic(87455, 'TRK', 'QuickDraft')).toBeNull()
+    expect(manager.status('TRK', 'QuickDraft').modelId).toBeNull()
+    const sets = ['TRK', 'LCI', 'FRA', 'TRK']
+    const results = await Promise.all(sets.map(set => manager.score(set, 'QuickDraft', [87455], [87455], 0, 1)))
+    expect(results.every(r => r?.cards[0].grade)).toBe(true)
+  } finally { rmSync(cache, { recursive: true, force: true }) }
+})

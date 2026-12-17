@@ -276,13 +276,14 @@ export class DraftFM {
     }
   }
 
-  private feedsFor(pool: { emb: Float32Array; counts: BigInt64Array; p: number }, packRows: number[], position: Float32Array): Record<string, ort.Tensor> {
+  private feedsFor(pool: { emb: Float32Array; counts: BigInt64Array; p: number }, packRows: number[] | null, position: Float32Array): Record<string, ort.Tensor> {
+    const k = packRows?.length ?? this.setSize
     const feeds: Record<string, ort.Tensor> = {
       pool_emb: new ort.Tensor('float32', pool.emb, [1, pool.p, this.d]),
       pool_counts: new ort.Tensor('int64', pool.counts, [1, pool.p]),
       pool_mask: new ort.Tensor('bool', new Uint8Array(pool.p), [1, pool.p]),
-      pack_emb: new ort.Tensor('float32', this.gather(packRows), [1, packRows.length, this.d]),
-      pack_mask: new ort.Tensor('bool', new Uint8Array(packRows.length), [1, packRows.length]),
+      pack_emb: new ort.Tensor('float32', packRows ? this.gather(packRows) : this.table, [1, k, this.d]),
+      pack_mask: new ort.Tensor('bool', new Uint8Array(k), [1, k]),
       wr_id: new ort.Tensor('int64', BigInt64Array.from([BigInt(this.wrId)]), [1]),
       games_id: new ort.Tensor('int64', BigInt64Array.from([BigInt(this.gamesId)]), [1]),
       format_id: new ort.Tensor('int64', BigInt64Array.from([BigInt(this.formatId)]), [1]),
@@ -323,12 +324,15 @@ export class DraftFM {
    * an empty pool at P1P1 this is the paper's forecast recipe (the set-relative
    * "raw" grade); with the live pool it is the "for your pool" scale.
    */
-  async setLogits(poolGrpIds: number[] = [], pack0 = 0, pick0 = 0): Promise<Float32Array> {
-    const n = this.assets.n
-    const rows = Array.from({ length: n }, (_, i) => i)
-    const res = await this.scorer.run(this.feedsFor(this.poolInputs(poolGrpIds), rows, positionFeatures(pack0, pick0, this.picksPerPack)))
-    return new Float32Array(res.logits.data as Float32Array)
+  async setLogits(poolGrpIds: number[] = [], pack0 = 0, pick0 = 0, picksPerPack?: number): Promise<Float32Array> {
+    const ppp = picksPerPack && picksPerPack > 0 ? picksPerPack : this.picksPerPack
+    const res = await this.scorer.run(this.feedsFor(this.poolInputs(poolGrpIds), null, positionFeatures(pack0, pick0, ppp)))
+    const logits = res.logits.data as Float32Array
+    if (logits.length !== this.setSize || !logits.every(Number.isFinite)) throw new Error('Invalid DraftFM logits')
+    return logits
   }
+
+  get defaultPackSize(): number { return this.picksPerPack }
 
   /** The assets build this model is scoring against; part of any cache key. */
   get manifestHash(): string | null { return this.assets.manifestHash ?? null }

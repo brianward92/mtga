@@ -6,7 +6,7 @@
 import { createHash } from 'crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import { DraftFM, type CardScore } from './draftfm'
+import { DraftFM, rankScores, type CardScore } from './draftfm'
 import { indexCards } from '../data/card-index'
 import { loadArenaCards } from '../data/arena-cards'
 import { findBundleRoot, readAssetsIdentity, readBundleIndex, loadSetBundle, type BundleIndex, type SetBundle } from '../data/bundle'
@@ -41,8 +41,8 @@ interface Loaded {
   key: string
   model: DraftFM
   curve: Float32Array
-  /** grpId -> P1P1 logit, for per-card percentile lookups */
-  p1p1ByGrp: Map<number, number>
+  baseline: Float32Array
+  inFlight: Set<Promise<Float32Array>>
   /** grpId -> asset row */
   rowByGrp: ReadonlyMap<number, number>
 }
@@ -61,8 +61,6 @@ export class ModelManager {
   private lastError: string | null = null
   /** A key whose load failed permanently; retrying it costs a full reload. */
   private failedKey: string | null = null
-  /** Resolves when the most recent scorePack has settled. */
-  private inFlight: Promise<void> = Promise.resolve()
 
   constructor(private cacheDir: string, rootOverride?: string) {
     this.root = rootOverride ?? findBundleRoot()
@@ -106,14 +104,19 @@ export class ModelManager {
     return first && first[1] * 2 > grpIds.length && first[1] !== second?.[1] ? first[0] : null
   }
 
+  private key(set: string, format: string | null): string {
+    return `${set}:${format && /sealed/i.test(format) ? 'PremierDraft' : format ?? 'PremierDraft'}`
+  }
+
   /** Report model readiness for a requested set and format. */
   status(set: string | null, format: string | null): ModelStatus {
-    const base = { modelId: this.loaded?.model.modelId ?? null, modelTag: this.index?.modelTag ?? null, set, format, sets: this.sets, message: null as string | null }
+    const key = set && this.key(set, format)
+    const base = { modelId: this.loaded?.key === key ? this.loaded.model.modelId : null, modelTag: this.index?.modelTag ?? null, set, format, sets: this.sets, message: null as string | null }
     if (!this.index) return { ...base, state: 'no-bundle', message: 'model bundle missing' }
     if (!set) return { ...base, state: 'ready' }
     if (!this.hasSet(set)) return { ...base, state: 'no-set', message: `${set} not in bundle` }
-    if (this.loaded && this.loaded.key === `${set}:${format && /sealed/i.test(format) ? 'PremierDraft' : format}`) return { ...base, state: 'ready' }
-    if (this.lastError) return { ...base, state: 'error', message: this.lastError }
+    if (this.loaded?.key === key) return { ...base, state: 'ready' }
+    if (this.failedKey === key && this.lastError) return { ...base, state: 'error', message: this.lastError }
     return { ...base, state: 'loading' }
   }
 
@@ -134,7 +137,7 @@ export class ModelManager {
     // Await an in-flight load whatever its key: starting a second concurrent
     // load let the winner release a model the loser (or a live scorePack) was
     // still using, and onnxruntime does not survive that.
-    if (this.loading) {
+    while (this.loading) {
       const l = await this.loading
       if (l?.key === key) return l
       if (this.loaded?.key === key) return this.loaded
@@ -144,11 +147,12 @@ export class ModelManager {
     const bundle = loadSetBundle(this.root, set)
     if (!bundle) return null
     this.loading = (async () => {
+      let model: DraftFM | undefined
       try {
         const old = this.loaded
-        const model = await DraftFM.load(this.index!.modelDir, set, format, bundle.assetsPath, bundle)
-        const curveInfo = await this.curveFor(model, set, format, assetsDigest(bundle.assetsPath))
-        this.loaded = { key, model, curve: curveInfo.curve, p1p1ByGrp: curveInfo.byGrp, rowByGrp: bundle.rowByGrp }
+        model = await DraftFM.load(this.index!.modelDir, set, format, bundle.assetsPath, bundle)
+        const baseline = await this.curveFor(model, set, format, assetsDigest(bundle.assetsPath))
+        this.loaded = { key, model, baseline, curve: baseline.slice().sort(), inFlight: new Set(), rowByGrp: bundle.rowByGrp }
         this.lastError = null
         this.failedKey = null
         // Retire the previous model only after the new one is in place, and
@@ -156,6 +160,7 @@ export class ModelManager {
         if (old && old !== this.loaded) void this.retire(old)
         return this.loaded
       } catch (err) {
+        if (model) await model.release().catch(e => console.error('[Model] release failed:', e))
         this.lastError = err instanceof Error ? err.message : String(err)
         this.failedKey = key
         console.error('[Model] load failed:', this.lastError)
@@ -169,7 +174,7 @@ export class ModelManager {
 
   /** Release a superseded model once its in-flight scores have finished. */
   private async retire(old: Loaded): Promise<void> {
-    try { await this.inFlight } catch { /* a failed score still frees the model */ }
+    await Promise.allSettled(old.inFlight)
     try { await old.model.release() } catch (err) { console.error('[Model] release failed:', err) }
   }
 
@@ -178,7 +183,7 @@ export class ModelManager {
    * pool (the paper's forecast recipe). Cached per (model tag, set, format,
    * assets digest).
    */
-  private async curveFor(model: DraftFM, set: string, format: string, digest: string): Promise<{ curve: Float32Array; byGrp: Map<number, number> }> {
+  private async curveFor(model: DraftFM, set: string, format: string, digest: string): Promise<Float32Array> {
     const tag = this.index!.modelTag
     // The key holds a digest of the set's assets.npz, so any change to the
     // bundle computes a new curve. The feature manifest hash used before is
@@ -192,7 +197,7 @@ export class ModelManager {
     if (existsSync(file)) {
       try { logits = JSON.parse(readFileSync(file, 'utf8')) as number[] } catch { logits = null }
     }
-    if (!logits || logits.length !== model.setSize) {
+    if (!Array.isArray(logits) || logits.length !== model.setSize || !logits.every(Number.isFinite)) {
       const raw = await model.setLogits([], 0, 0)
       logits = Array.from(raw)
       try {
@@ -204,50 +209,50 @@ export class ModelManager {
         }
       } catch { /* cache is best-effort */ }
     }
-    const byGrp = new Map<number, number>()
-    for (const [grpId, row] of model.grpRows()) byGrp.set(grpId, logits[row])
-    return { curve: Float32Array.from(logits).sort(), byGrp }
+    return Float32Array.from(logits)
   }
 
   /** Score a pack; pack/pick numbers are 0-based (model convention). */
   async score(set: string, format: string, pack: number[], pool: number[], pack0: number, pick0: number, picksPerPack?: number): Promise<{ modelId: string; cards: ScoredCard[] } | null> {
-    const l = await this.ensure(set, format)
+    let l = await this.ensure(set, format)
+    // Another load can finish between ensure resolving and this continuation.
+    while (l && l !== this.loaded) l = await this.ensure(set, format)
     if (!l) return null
-    // Tracked so a model is never released out from under a running score.
-    const running = l.model.scorePack(pack, pool, pack0, pick0, picksPerPack)
-    this.inFlight = running.then(() => undefined, () => undefined)
-    const scores = await running
-    // "For your pool": the whole set scored under the live pool/position, so a
-    // card's letter reflects what it is worth to THIS draft; the raw set
-    // grade (empty pool, P1P1) is kept alongside for reference.
-    const poolCurve = pool.length ? await l.model.setLogits(pool, pack0, pick0) : null
-    const poolByRow = poolCurve ? poolCurve : null
-    const poolSorted = poolCurve ? Float32Array.from(poolCurve).sort() : null
+
+    // DraftFM scores each candidate independently given pool and context.
+    // Use the same logits for the grade and the pack softmax. Only the
+    // latter is normalized over the actual pack. See draftfm.test.ts.
+    const { baseline, curve, model, rowByGrp, inFlight } = l
+    let logits = baseline
+    if (pool.length || pack0 || pick0 || (picksPerPack && picksPerPack !== model.defaultPackSize)) {
+      const running = model.setLogits(pool, pack0, pick0, picksPerPack)
+      inFlight.add(running)
+      try { logits = await running } finally { inFlight.delete(running) }
+    }
+    const sorted = logits === baseline ? curve : logits.slice().sort()
+    const scores = rankScores(pack, pack.map(g => {
+      const row = rowByGrp.get(g)
+      return row === undefined ? null : logits[row]
+    }))
     return {
-      modelId: l.model.modelId,
+      modelId: model.modelId,
       cards: scores.map(s => {
-        const p1 = l.p1p1ByGrp.get(s.grpId)
-        const setPercentile = p1 === undefined ? null : percentileOf(p1, l.curve)
-        const setGrade = setPercentile === null ? null : gradeForPercentile(setPercentile)
-        let percentile = setPercentile
-        let grade = setGrade
-        const row = l.rowByGrp.get(s.grpId)
-        if (poolByRow && poolSorted && row !== undefined) {
-          percentile = percentileOf(poolByRow[row], poolSorted)
-          grade = gradeForPercentile(percentile)
-        }
-        return { ...s, percentile, grade, setPercentile, setGrade }
+        const row = rowByGrp.get(s.grpId)
+        const setPercentile = row === undefined ? null : percentileOf(baseline[row], curve)
+        const percentile = s.ev === null ? null : percentileOf(s.ev, sorted)
+        return { ...s, percentile, grade: percentile === null ? null : gradeForPercentile(percentile),
+          setPercentile, setGrade: setPercentile === null ? null : gradeForPercentile(setPercentile) }
       })
     }
   }
 
   /** Intrinsic (P1P1) grade for a card, if the set is loaded. */
-  intrinsic(grpId: number): { percentile: number; grade: Grade } | null {
+  intrinsic(grpId: number, set?: string | null, format: string | null = null): { percentile: number; grade: Grade } | null {
     const l = this.loaded
-    if (!l) return null
-    const p1 = l.p1p1ByGrp.get(grpId)
-    if (p1 === undefined) return null
-    const percentile = percentileOf(p1, l.curve)
+    if (!l || (set !== undefined && (!set || this.key(set, format) !== l.key))) return null
+    const row = l.rowByGrp.get(grpId)
+    if (row === undefined) return null
+    const percentile = percentileOf(l.baseline[row], l.curve)
     return { percentile, grade: gradeForPercentile(percentile) }
   }
 }
