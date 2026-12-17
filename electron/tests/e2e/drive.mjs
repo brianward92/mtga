@@ -929,6 +929,32 @@ try {
   }, 'completion sidebar leads with checklist and retains grouped pool details', 6000)
   await sleep(500)
   await expectDeckbuildingGeometry(page)
+  if (HEADLESS) {
+    for (const [width, height] of [[480, 327], [960, 568]]) {
+      const small = { ...arenaRect, width, height }
+      setArenaRect(small)
+      await expectWindow('follows small Arena window', s => sameRect(s.bounds, small), 4000)
+      await sleep(260)
+      const issues = await page.evaluate(() => {
+        const panel = document.querySelector('.draft-rail-panel').getBoundingClientRect()
+        const controls = ['#btnDeckbuildingSide', '#btnDismiss', '#guide-tab-add', '#guide-tab-cut', '.guide-arena-count']
+        const clipped = controls.filter(s => {
+          const el = document.querySelector(s)
+          const r = el.getBoundingClientRect()
+          return !r.width || r.top < panel.top || r.left < panel.left || r.right > panel.right || r.bottom > panel.bottom ||
+            !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        })
+        const heading = document.querySelector('.guide-build').getBoundingClientRect()
+        const count = document.querySelector('.guide-arena-count').getBoundingClientRect()
+        if (heading.bottom > count.top && heading.right > count.left) clipped.push('deck heading')
+        return clipped
+      })
+      if (issues.length) failures.push(`deck controls clipped at ${width} × ${height}: ${issues.join(', ')}`)
+    }
+    setArenaRect(arenaRect)
+    await expectWindow('restores full deck guide', s => sameRect(s.bounds, arenaRect), 4000)
+    await sleep(260)
+  }
   await page.click('[data-detail-key="builds"] > summary')
   const alternativeDraftLane = await page.$eval('[data-sealed-build="1"]', el => el.textContent.split(' · ')[1])
   await page.click('[data-sealed-build="1"]')
