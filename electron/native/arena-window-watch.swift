@@ -48,9 +48,9 @@ let selfBundleIds: Set<String> = ["com.mtga.draft-assistant", "com.mtga.tracker"
 let FRAME_W = 160
 let DEFAULT_RATE_HZ = 2.0
 let BURST_WINDOW_S = 1.5
-let DECK_ACTIVE_INTERVAL_S = 1.0
+let DECK_ACTIVE_INTERVAL_S = 0.4
 let DECK_IDLE_INTERVAL_S = 5.0
-let DECK_INTERACTION_WINDOW_S = 3.0
+let DECK_INTERACTION_WINDOW_S = 1.6
 let out = FileHandle.standardOutput
 let outLock = NSLock()
 
@@ -509,7 +509,7 @@ final class DeckScanner {
         lastInteraction = snapshot.lastDeckInteraction
         confirmationReads = 2
       }
-      // Edits and scrolling wake a short 1 Hz scan burst. Two reads are always
+      // Edits and scrolling wake a short scan burst. Scans stay serial. Two reads are always
       // allowed to confirm a change, even when OCR itself takes a few seconds.
       // Quiet deck screens need only a 5-second fallback for unobserved changes.
       let active = confirmationReads > 0 || Date().timeIntervalSince(snapshot.lastDeckInteraction) < DECK_INTERACTION_WINDOW_S
