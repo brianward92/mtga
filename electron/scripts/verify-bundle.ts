@@ -2,6 +2,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { modelFiles } from '../main/model/files'
+import { auditCards } from './audit-cards'
 
 export function verifyBundle(source: string, target: string): number {
   const indexFile = join('sets', 'index.json')
@@ -37,6 +38,9 @@ export function verifyBundle(source: string, target: string): number {
     else if (!readFileSync(src).equals(readFileSync(dst))) issues.push(`stale ${file}`)
   }
   if (issues.length) throw new Error(issues.join(', '))
+  // Matching bytes alone would also accept an unusable source bundle.
+  const audit = auditCards(target)
+  if (audit.problems.length) throw new Error(audit.problems.join(', '))
   return sets.length
 }
 

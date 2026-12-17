@@ -19,6 +19,9 @@ it('rejects a missing set and stale model bytes even if the index matches', () =
     cpSync(join(src, 'sets/TRK'), join(dst, 'sets/TRK'), { recursive: true })
     writeFileSync(join(dst, 'sets/TRK/assets.npz'), 'stale')
     expect(() => verifyBundle(src, dst)).toThrow('stale sets/TRK/assets.npz')
+    cpSync(join(src, 'sets/TRK'), join(dst, 'sets/TRK'), { recursive: true })
+    writeFileSync(join(dst, 'sets/TRK/cards.json'), '{"cards":{}}')
+    expect(() => verifyBundle(dst, dst)).toThrow('TRK missing card types')
   } finally {
     rmSync(dst, { recursive: true, force: true })
   }

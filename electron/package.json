@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "bench:overlay": "tsx scripts/bench-overlay.ts",
+    "audit:cards": "tsx scripts/audit-cards.ts",
     "review:games": "tsx scripts/review-games.ts",
     "e2e": "node tests/e2e/drive.mjs",
     "e2e:visual": "node tests/e2e/drive.mjs --visual",

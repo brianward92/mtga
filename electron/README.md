@@ -157,6 +157,11 @@ Arena printing metadata and set index with the checkout. Packaging and local
 installation run this check automatically. The event label and even full card
 names can come from Arena when a scoring bundle is missing. Use
 `npm run bench:overlay` for a real TRK pack replay and local timing samples.
+Use `npm run -s audit:cards` for a per-set JSON report of Arena additions,
+corrected printing IDs, competing aliases and model rows with no printing.
+It accepts the same optional resource directory as the benchmark. Package
+verification also checks row counts, reachability and display types. The
+first-pick grade cache includes both set assets and model file contents.
 
 `npm run dev` runs from source. The app lives in the menu bar (card icon):
 toggles for badges / HUD / Precise layering, grid calibration, quit.
