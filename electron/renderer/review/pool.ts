@@ -22,7 +22,7 @@ export function showPool(recent: GameReview[], selected: GameReview,
   el('#pool').hidden = !pool
   if (!pool) return
   const { games, record, revisions, repeated } = pool
-  const number = (g: GameReview) => games.indexOf(g) + 1
+  const number = (g: GameReview) => games.findIndex(game => game === g) + 1
   el('#record').textContent = record
   el('#trail').replaceChildren(...games.map(game => {
     const mark = tag('i', '', game.result)

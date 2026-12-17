@@ -28,16 +28,23 @@ interface Revision {
   games: GameReview[]
 }
 
+/** Assign game numbers in play order, even when different pools interleave. */
+export function poolGames(recent: GameReview[], selected: GameReview) {
+  const pool = selected.deck?.pool
+  if (pool === undefined) return []
+  return recent.filter((g): g is GameReview & { deck: ReviewDeck } =>
+    g.event === selected.event && g.deck?.pool === pool).reverse()
+}
+
 /** Input is newest first. A/B/A represents three observed stretches of play. */
 export function comparePool(recent: GameReview[], selected: GameReview) {
-  if (!selected.deck) return
-  const games = recent.filter(g => g.event === selected.event && g.deck?.pool === selected.deck!.pool).reverse()
+  const games = poolGames(recent, selected)
   if (games.length < 2) return
   const revisions: Revision[] = []
   const sources = new Map<string, { game: GameReview; amount: number; turnIndex: number }[]>()
   for (const game of games) {
     const previous = revisions.at(-1)
-    const deck = game.deck!
+    const deck = game.deck
     const delta = previous ? changes(previous.deck, deck) : []
     if (!previous || delta.length) revisions.push({ deck, changes: delta, games: [game] })
     else previous.games.push(game)

@@ -1,5 +1,5 @@
 import type { GameReview, ReviewCard, ReviewPlay, ReviewReport, TurnReview } from '../../shared/review'
-import { damageBySource } from '../../shared/review-pool'
+import { damageBySource, poolGames } from '../../shared/review-pool'
 import { showDeck, showPool } from './pool'
 import { el, tag } from './dom'
 
@@ -212,7 +212,13 @@ async function refresh(): Promise<void> {
     games.forEach(g => {
       const button = tag('button')
       const label = tag('div')
-      label.append(tag('strong', g.event), tag('small', `${g.turns.at(-1)!.turn} turns · ${score(g.turns.at(-1)!)} life`))
+      const pool = poolGames(games, g)
+      const n = pool.findIndex(game => game === g) + 1
+      const last = g.turns.at(-1)!
+      const prefix = pool.length > 1 ? `G${n} · ` : ''
+      const detail = `${prefix}T${last.turn} · ${score(last)} life`
+      label.append(tag('strong', g.event), tag('small', detail))
+      button.title = `${g.result} · ${g.event} · ${detail}`
       button.append(tag('b', g.result[0], g.result), label)
       button.onclick = () => select(g, games)
       nav.append(button)

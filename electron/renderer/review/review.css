@@ -25,6 +25,12 @@ nav b { background:#283447; border-radius:50%; width:31px; line-height:31px; fon
 .Draw { background:#283447 }
 button:hover { background:#1a2436 }
 button[aria-pressed=true] { border-color:#366164; background:linear-gradient(110deg,#19353c,#152335) }
+@media (prefers-reduced-motion:no-preference) {
+  button { transition:background-color .14s, border-color .14s }
+  .comparison-row button:hover { transform:translateY(-1px) }
+  .comparison { animation:reveal .16s ease-out }
+  @keyframes reveal { from { opacity:0; transform:translateY(-4px) } }
+}
 small { color:var(--muted); display:block; font-size:12px; margin-top:3px }
 footer { padding:12px 4px 0; text-align:center }
 footer button { padding:9px; margin-bottom:7px; border-color:#374964; font-weight:600 }
@@ -119,6 +125,7 @@ td .target { color:#e6bc86; font-size:11px; font-weight:500 }
 .land { color:#b2cbeb }
 @media(max-width:900px) {
   nav button { font-size:12px }
+  nav small { font-size:11px }
   #stats div { padding-left:10px }
   table { font-size:12px }
   th { font-size:9px; letter-spacing:.45px }
