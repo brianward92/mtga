@@ -293,27 +293,36 @@ export function deckHtml(plan: DeckPlan, sealed = false, guide = ''): string {
     </div>`
 }
 
-export function swapsHtml(swaps: DeckSwap[], active: number): string {
-  if (!swaps.length) return ''
+export function swapsHtml(swaps: DeckSwap[], history: readonly DeckSwap[], plan: DeckPlan, cut?: string): string {
+  if (!swaps.length && !history.length && !cut) return ''
   const rows = swaps.map(({ incoming, outgoing, build }, i) => {
     const lands = build.plan.basics.map(b => `${b.count} ${renderManaCost(`{${b.color}}`)}`).join(' ')
-    return `<button type="button" data-swap="${i}" aria-pressed="${i === active}">
+    return `<button type="button" data-swap="${i}">
       <span class="swap-in">${renderManaCost(incoming.manaCost)} <strong>${escapeHtml(incoming.name)}</strong></span>
       <span class="swap-out">Cut 1 × ${escapeHtml(outgoing.name)}</span>
       <span class="swap-meta">${build.creatures} creatures · ${lands}</span>
     </button>`
   }).join('')
-  const current = swaps[active]
+  const locked = new Set(history.map(s => s.incoming.name))
+  const candidates = plan.spells.filter(s => !locked.has(s.name))
+  const applied = history.map(s => `<div class="swap-applied"><strong>+ ${escapeHtml(s.incoming.name)}</strong><div>− ${escapeHtml(s.outgoing.name)}</div></div>`).join('')
+  const current = history.at(-1)
   return `<details class="sealed-options guide-detail swap-options" data-detail-key="swaps">
-    <summary>Try a swap <span>${current ? 'Preview active' : swaps.length + ' options'}</span></summary>
-    <p class="deck-meta">Preview one change to this build. The guide and copied deck update. You make the edits in Arena.</p>
-    <div class="sealed-choices"><button type="button" data-swap="-1" aria-pressed="${!current}">Original list</button>${rows}</div>
+    <summary>Try a swap <span>${current ? history.length + ' in preview' : swaps.length + ' options'}</span></summary>
+    <p class="deck-meta">Changes stack in the guide and copied deck. Edit the cards in Arena yourself.</p>
+    ${applied}
     ${current?.incoming.oracleText ? `<p class="deck-note swap-text">${escapeHtml(current.incoming.oracleText)}</p>` : ''}
+    ${current ? '<div class="sealed-choices"><button type="button" data-swap-reset>Restore original list</button></div>' : ''}
+    <details class="guide-detail" data-detail-key="swap-cut"><summary>Cut · ${cut ? escapeHtml(cut) : 'Builder’s choice'}</summary>
+      <div class="sealed-choices"><button type="button" data-cut-name="" aria-pressed="${!cut}">Builder’s choice</button>
+      ${candidates.map(s => `<button type="button" data-cut-name="${escapeHtml(s.name)}" aria-pressed="${cut === s.name}">${s.count} × ${escapeHtml(s.name)}</button>`).join('')}</div>
+    </details>
+    <div class="sealed-choices">${rows || '<p class="deck-meta">No matching swaps. Change the cut or undo a swap.</p>'}</div>
   </details>`
 }
 
-export function sealedHtml(result: SealedRecommendation, selected = 0, guide = '', draft = false, swaps: DeckSwap[] = [], active = -1): string {
-  const build = swaps[active]?.build ?? result.builds[selected]
+export function sealedHtml(result: SealedRecommendation, selected = 0, guide = '', draft = false, swaps: DeckSwap[] = [], history: readonly DeckSwap[] = [], cut?: string): string {
+  const build = history.at(-1)?.build ?? result.builds[selected]
   const omitted = result.unscored || result.unsupportedMana
     ? `<p class="deck-short">Excluded: ${result.unscored} cards without ratings or complete metadata; ${result.unsupportedMana} cards requiring unsupported mana. Review these in your pool.</p>` : ''
   if (!build) return `<div class="s-group"><h3 class="sheet-h">${draft ? 'Draft' : 'Sealed'} deck suggestions</h3><p>No scored build available for this pool.</p>${omitted}</div>`
@@ -326,7 +335,7 @@ export function sealedHtml(result: SealedRecommendation, selected = 0, guide = '
     <span class="deck-meta" data-copy-status role="status"></span>
     <p class="deck-note">${draft ? 'Mana estimates count basic lands and printed land sources. Review conditional lands and fixing spells before committing to extra colors.' : 'Ratings, creature count and curve guide the suggestion. Review splashes and nonbasic fixing.'}</p>
   </details>`
-  return `${deckHtml(build.plan, !draft, guide)}${swapsHtml(swaps, active)}${comparison}`
+  return `${deckHtml(build.plan, !draft, guide)}${swapsHtml(swaps, history, build.plan, cut)}${comparison}`
 }
 
 /** Render pick history newest-first with agreement and recommendation tags. */
@@ -359,8 +368,9 @@ export class Sheet {
   private renderedKey = ''
   private open = false
   private selected = 0
-  private swaps: DeckSwap[] = []
-  private activeSwap = -1
+  private swaps?: DeckSwap[]
+  private changes: DeckSwap[] = []
+  private preferredCut?: string
   private advisor = new DeckAdvisor()
   private sealedResult: SealedRecommendation | null = null
   private lastStore: Store | null = null
@@ -381,10 +391,22 @@ export class Sheet {
         return
       }
       if (!this.sealedResult) return
-      if (button.dataset.swap !== undefined) {
+      if (button.dataset.cutName !== undefined) {
+        this.preferredCut = button.dataset.cutName || undefined
+        this.swaps = undefined
+        this.renderedKey = ''
+        const picker = button.closest('details')
+        if (picker) picker.open = false
+        if (this.lastStore) this.update(this.lastStore)
+        this.pool.querySelector('[data-detail-key="swap-cut"]')?.scrollIntoView({ block: 'center' })
+      } else if (button.dataset.swap !== undefined || button.hasAttribute('data-swap-reset')) {
         const index = Number(button.dataset.swap)
-        if (index !== -1 && !this.swaps[index]) return
-        this.activeSwap = index
+        if (button.hasAttribute('data-swap-reset')) this.changes = []
+        else if (index === -1) this.changes.pop()
+        else if (this.swaps?.[index]) this.changes.push(this.swaps[index])
+        else return
+        this.preferredCut = undefined
+        this.swaps = undefined
         this.tab = undefined
         this.renderedKey = ''
         if (this.lastStore) this.update(this.lastStore)
@@ -394,13 +416,14 @@ export class Sheet {
         const selected = Number(button.dataset.sealedBuild)
         if (!this.sealedResult.builds[selected]) return
         this.selected = selected
-        this.activeSwap = -1
+        this.changes = []
+        this.preferredCut = undefined
         this.tab = undefined
-        this.swaps = []
+        this.swaps = undefined
         this.renderedKey = ''
         if (this.lastStore) this.update(this.lastStore)
       } else if (button.hasAttribute('data-sealed-copy')) {
-        const plan = this.swaps[this.activeSwap]?.build.plan ?? this.sealedResult.builds[this.selected]?.plan
+        const plan = this.changes.at(-1)?.build.plan ?? this.sealedResult.builds[this.selected]?.plan
         if (!plan) return
         const status = this.pool.querySelector('[data-copy-status]')
         try {
@@ -451,7 +474,7 @@ export class Sheet {
     // OCR timestamps advance even when nothing visible changed. Keep the same
     // nodes in that case so a click, hover or keyboard focus is not interrupted.
     const key = state.phase === 'complete'
-      ? JSON.stringify([state.phase, state.eventName, state.format, state.set, state.model.state, state.model.modelId, state.model.message, state.pool.map(c => [c.grpId, c.unresolved, c.setPercentile, c.percentile]), this.selected, this.activeSwap, this.tab,
+      ? JSON.stringify([state.phase, state.eventName, state.format, state.set, state.model.state, state.model.modelId, state.model.message, state.pool.map(c => [c.grpId, c.unresolved, c.setPercentile, c.percentile]), this.selected, this.changes.length, this.preferredCut, this.tab,
           observation?.counts, observation?.scannedCounts, observation?.total, observation?.status, observation?.message, !!observation?.observedAt])
       : `${state.seq}:${state.phase}`
     if (key === this.renderedKey) return
@@ -471,15 +494,16 @@ export class Sheet {
       if (suggestions !== this.sealedResult) {
         this.sealedResult = suggestions
         this.selected = 0
-        this.activeSwap = -1
-        this.swaps = []
+        this.changes = []
+        this.preferredCut = undefined
+        this.swaps = undefined
       }
       const base = suggestions?.builds[this.selected]
-      if (base && !this.swaps.length && base.plan.close.length) this.swaps = deckSwaps(state.pool, base, draft)
-      const preview = this.swaps[this.activeSwap]
+      const preview = this.changes.at(-1)
+      if (base) this.swaps ??= deckSwaps(state.pool, preview?.build ?? base, draft, this.changes, this.preferredCut)
       const plan = preview?.build.plan ?? base?.plan
       const loading = state.model.state === 'loading' || state.model.state === 'ready'
-      this.paint((suggestions ? sealedHtml(suggestions, this.selected, plan ? guideHtml(plan, state.pool, counts, observation, this.tab, preview) : '', draft, this.swaps, this.activeSwap)
+      this.paint((suggestions ? sealedHtml(suggestions, this.selected, plan ? guideHtml(plan, state.pool, counts, observation, this.tab, preview) : '', draft, this.swaps, this.changes, this.preferredCut)
         : `<div class="s-group"><h3 class="sheet-h">${loading ? 'Preparing suggested deck' : 'Deck suggestion unavailable'}</h3><p class="deck-meta">${escapeHtml(packMessage(state, true) || 'Waiting for the pool…')}</p></div>`)
         + `<details class="guide-pool guide-detail" data-detail-key="pool"><summary>Full pool <span>${state.pool.length} cards</span></summary>${poolHtml(state.pool, draft ? state.picks : [], plan?.statusByName ?? null)}</details>`
         + this.provenance(store))

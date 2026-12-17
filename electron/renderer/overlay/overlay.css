@@ -1310,6 +1310,8 @@ body.calibrating .draft-rail.open { display: none; }
 .swap-options .mana { vertical-align:middle; }
 .swap-options [aria-pressed=true] strong { color:var(--accent); }
 .swap-text { white-space:pre-line; }
+.swap-applied { padding:5px 0; color:var(--text-2); font-size:12px; }
+.swap-applied strong, .swap-options [data-cut-name][aria-pressed=true] { color:var(--accent); }
 .deck-guide .undo-swap {
   width:100%; color:var(--accent); background:var(--accent-dim);
   padding:4px 7px; border:1px solid var(--hairline); border-radius:5px; font-size:11px;

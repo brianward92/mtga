@@ -1027,17 +1027,30 @@ try {
   const swapName = await page.$eval('[data-swap="0"] strong', el => el.textContent)
   await page.click('[data-swap="0"]')
   await waitFor(page, () => {
-    const name = document.querySelector('[data-swap="0"] strong')?.textContent
+    const name = document.querySelector('.swap-applied strong')?.textContent.slice(2)
     return document.querySelector('.undo-swap')?.textContent.includes(name) &&
       [...document.querySelectorAll('[data-guide-card]')].some(el => el.dataset.guideCard === name)
   }, 'one-card preview updates the guide', 3000)
   await observeDeck(page, [[swapName, 1]])
-  await waitFor(page, () => document.querySelector('[data-swap="0"]')?.getAttribute('aria-pressed') === 'true' &&
-    document.querySelector('[data-guide-tab="cut"]')?.textContent.includes('0'), 'preview survives a deck scan')
+  await waitFor(page, () => {
+    const name = document.querySelector('.swap-applied strong')?.textContent.slice(2)
+    return [...document.querySelectorAll('.guide-in-place [data-guide-card]')].some(el => el.dataset.guideCard === name) &&
+      document.querySelector('[data-guide-tab="cut"]')?.textContent.includes('0')
+  }, 'preview survives a deck scan')
+  await page.click('[data-detail-key="swap-cut"] > summary')
+  await page.click('[data-cut-name]:not([data-cut-name=""])')
+  await waitFor(page, () => !document.querySelector('[data-detail-key="swap-cut"]').open &&
+    document.querySelector('[data-swap="0"]'), 'specific cut produces new options')
+  await page.click('[data-swap="0"]')
+  await waitFor(page, () => document.querySelectorAll('.swap-applied').length === 2, 'preview stacks a second swap')
+  await page.click('.undo-swap')
+  await waitFor(page, () => document.querySelectorAll('.swap-applied').length === 1, 'undo restores the previous preview')
   await page.click('.undo-swap')
   await waitFor(page, () => !document.querySelector('.undo-swap') &&
     document.querySelector('[data-guide-tab="cut"]')?.textContent.includes('1'), 'restoring the original list also restores its diff')
   await observeDeck(page, [[firstGuideName, 1]])
+  await waitFor(page, () => document.querySelector('[data-guide-tab="cut"]')?.textContent.includes('0'),
+    'the original card is back in Arena before choosing another build')
   await page.click('[data-detail-key="swaps"] > summary')
   const firstLane = await page.$eval('.deck-lane', el => el.textContent)
   await page.click('[data-detail-key="builds"] > summary')
@@ -1100,7 +1113,7 @@ try {
   }
   await browser.disconnect()
 } catch (err) {
-  failures.push(String(err))
+  failures.push(err.stack ?? String(err))
 } finally {
   await stopApp()
   try {

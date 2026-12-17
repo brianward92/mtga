@@ -22,13 +22,14 @@ function copies(cards: CardRow[], entries: DeckEntry[]): CardRow[] {
 }
 
 /**
- * Independent alternatives to the displayed list. Preserve the color lane,
+ * One more swap from the displayed list. Preserve previous additions and the color lane,
  * re-evaluate curve and creatures for each possible cut, then recompute mana
  * once for the best cut. This uses the builder's heuristic, with no new grade.
  */
-export function deckSwaps(pool: readonly CardRow[], base: SealedBuild, draft: boolean): DeckSwap[] {
+export function deckSwaps(pool: readonly CardRow[], base: SealedBuild, draft: boolean,
+  history: readonly DeckSwap[] = [], preferredCut?: string): DeckSwap[] {
   const { plan } = base
-  if (plan.short || !plan.close.length) return []
+  if (plan.short) return []
   const cards = pool.map(c => front(draft ? { ...c, setPercentile: c.percentile ?? c.setPercentile,
     setGrade: c.grade ?? c.setGrade } : c))
   const available = cards.filter(c => !isLand(c) && c.manaValue !== null && Number.isFinite(c.percentile) && castable(c, plan.lane))
@@ -37,13 +38,17 @@ export function deckSwaps(pool: readonly CardRow[], base: SealedBuild, draft: bo
   const lands = copies(cards.filter(isLand), plan.nonbasicLands)
   if (spells.length !== plan.spellCount || lands.length + plan.basics.reduce((n, b) => n + b.count, 0) !== plan.landCount) return []
   const alternatives: DeckSwap[] = []
-  for (const candidate of plan.close) {
-    const incoming = available.find(c => c.name === candidate.name)
-    if (!incoming || spells.some(c => c.name === incoming.name)) continue
+  const locked = new Set(history.map(s => s.incoming.name))
+  const excluded = new Set(history.map(s => s.outgoing.name))
+  for (const incoming of available) {
+    if (excluded.has(incoming.name) || spells.includes(incoming)) continue
+    excluded.add(incoming.name)
     let best = -Infinity
     let outgoing: CardRow | undefined
     let chosen: CardRow[] = []
     for (const cut of spells) {
+      if (preferredCut && cut.name !== preferredCut) continue
+      if (cut.name === incoming.name || locked.has(cut.name)) continue
       const next = spells.filter(c => c !== cut).concat(incoming)
       const score = value(next)
       if (score <= best + 1e-8) continue

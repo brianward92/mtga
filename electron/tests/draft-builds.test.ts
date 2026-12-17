@@ -40,8 +40,30 @@ describe('draft builds across color counts', () => {
       expect(arenaDeckText(build.plan)).toContain('1 Marooned')
       expect(arenaDeckText(base.plan)).not.toContain('Marooned')
       expect(build.plan.basics.reduce((n, b) => n + b.count, 0)).toBe(17)
-      expect(swapsHtml(swaps, 0)).toContain('Tap &lt;that&gt;')
+      expect(swapsHtml([], [swaps[0]], build.plan)).toContain('Tap &lt;that&gt;')
       expect(JSON.stringify(base)).toBe(original)
+    }
+  })
+  it('allows a specific cut and a fourth option, preserving previous changes and physical copies', () => {
+    const pool = [...cards('U', 12), ...cards('R', 11), ...cards('U', 2, .35, { name: 'Marooned' }),
+      ...cards('R', 1, .25, { name: 'Genesis' }), ...cards('U', 1, .2, { name: 'Probe' }),
+      ...cards('R', 1, .1, { name: 'Perils' })]
+    for (const draft of [true, false]) {
+      const base = (draft ? recommendDraftBuilds(pool) : recommendSealed(pool)).builds[0]
+      const first = deckSwaps(pool, base, draft, [], 'U 1')[0]
+      expect(first.outgoing.name).toBe('U 1')
+      expect(first.incoming.name).toBe('Marooned')
+      const options = deckSwaps(pool, first.build, draft, [first], 'R 1')
+      const second = options.find(o => o.incoming.name === 'Perils')!
+      expect(second.outgoing.name).toBe('R 1')
+      expect(second.build.plan.statusByName.Marooned.included).toBe(1)
+      expect(second.build.plan.total).toBe(40)
+      const two = options.find(o => o.incoming.name === 'Marooned')!
+      expect(two.build.plan.statusByName.Marooned.included).toBe(2)
+      expect(deckSwaps(pool, two.build, draft, [first, two]).map(o => o.incoming.name)).not.toContain('Marooned')
+      expect(deckSwaps(pool, first.build, draft, [first], 'Marooned')).toEqual([])
+      expect(arenaDeckText(second.build.plan)).toContain('1 Perils')
+      expect(arenaDeckText(first.build.plan)).not.toContain('1 Perils')
     }
   })
   it('compares every feasible color count, preserving pool copies and 40-card totals', () => {
