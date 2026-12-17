@@ -122,7 +122,13 @@ function card(c: ReviewCard, label?: string) {
 }
 
 function play(c: ReviewPlay) {
-  return card(c, c.from && `From ${c.from.toLowerCase()}`)
+  const node = card(c, c.from && `From ${c.from.toLowerCase()}`)
+  if (c.targets?.length) {
+    const target = tag('small', '↳ ' + c.targets.join(', '), 'target')
+    target.title = 'Announced targets. The spell may have been countered or redirected.'
+    node.append(target)
+  }
+  return node
 }
 
 function select(game: GameReview, button: HTMLButtonElement): void {

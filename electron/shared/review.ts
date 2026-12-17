@@ -11,6 +11,8 @@ export interface ReviewMove extends ReviewCard {
 
 export interface ReviewPlay extends ReviewCard {
   from?: 'Graveyard' | 'Exile' | 'Library'
+  /** Visible targets announced for this cast. Does not imply resolution. */
+  targets?: string[]
 }
 
 export interface PlayerDamage {

@@ -30,6 +30,23 @@ const end = {
 }
 
 describe('Limited review', () => {
+  it('links later targets by stack instance and omits private, duplicate and undone selections', () => {
+    const log = new GameLog(id => `Card ${id}`)
+    const target = (affectorId: number, ...affectedIds: number[]) =>
+      ({ type: ['AnnotationType_TargetSpec'], affectorId, affectedIds })
+    for (const line of [start, turn, message(3, {
+      gameObjects: [{ instanceId: 123, ownerSeatId: 1, visibility: 'Visibility_Public', grpId: 14 }],
+      annotations: [transfer(122, 'CastSpell'), transfer(123, 'CastSpell')]
+    }), message(4, { persistentAnnotations: [target(122, 123, 121), target(123, 2), target(122, 123)] }),
+    message(5, { persistentAnnotations: [target(122, 2)] }),
+    message(6, { update: 'GameStateUpdate_Undo', prevGameStateId: 4 }),
+    message(7, { diffDeletedInstanceIds: [123], persistentAnnotations: [target(122, 1)] }),
+    message(8, end)]) log.readLine(line)
+    expect(log.games[0].turns[0].spells[0].targets).toEqual(['Card 14', 'Opponent'])
+    expect(log.games[0].turns[0].opponentSpells[0].targets).toEqual(['You'])
+    expect(JSON.stringify(log.games)).not.toMatch(/Card 99|instance|affectorId/)
+  })
+
   it('uses individual hits for attribution and the aggregate life change only for totals', () => {
     const log = new GameLog(id => `Card ${id}`)
     const hit = (affectorId: number, amount: number, target = 1) => ({

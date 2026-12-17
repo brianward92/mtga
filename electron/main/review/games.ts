@@ -34,6 +34,7 @@ interface State {
   zones?: Array<{ type: string; zoneId?: number; ownerSeatId?: number; objectInstanceIds?: number[] }>
   gameObjects?: Entity[]
   diffDeletedInstanceIds?: number[]
+  persistentAnnotations?: Array<{ type: string[]; affectorId?: number; affectedIds?: number[] }>
   annotations?: Array<{
     type: string[]
     affectorId?: number
@@ -59,6 +60,7 @@ class Game {
   private turns: TurnReview[] = []
   private partial = false
   private transfers: Array<{ id: number; list: unknown[] }> = []
+  private casts: Array<{ instance: number; play: ReviewPlay; targets: Array<{ id: number; name: string }> }> = []
 
   constructor(readonly seat: number, private name: CardName) {}
 
@@ -170,7 +172,9 @@ class Game {
           const from: ReviewPlay['from'] = src === 'ZoneType_Library' ? 'Library' :
             src === 'ZoneType_Exile' ? 'Exile' : src === 'ZoneType_Graveyard' ? 'Graveyard' : undefined
           const list = category === 'PlayLand' ? turn.lands : mine ? turn.spells : turn.opponentSpells
-          this.record(list, from ? { ...card, from } : card)
+          const play: ReviewPlay = from ? { ...card, from } : { ...card }
+          this.record(list, play)
+          if (category === 'CastSpell') this.record(this.casts, { instance: id, play, targets: [] })
         } else if (mine) {
           // A tutor or a returned permanent is not a draw. Keep the land
           // ratio tied to actual Draw annotations, even while looting.
@@ -185,11 +189,27 @@ class Game {
       }
     }
 
+    // TargetSpec can arrive several diffs after CastSpell. Match the stack
+    // object, never the card name or the most recent spell. Keep both lists
+    // in the undo journal and snapshot names before a target leaves play.
+    for (const a of undo ? [] : g.persistentAnnotations ?? []) {
+      if (!a.type.includes('AnnotationType_TargetSpec')) continue
+      const cast = this.casts.find(c => c.instance === a.affectorId)
+      if (!cast) continue
+      for (const id of a.affectedIds ?? []) {
+        const name = id === this.seat ? 'You' : id === this.opponent ? 'Opponent' : this.cards.get(id)?.card.name
+        if (name && !cast.targets.some(t => t.id === id)) this.record(cast.targets, { id, name })
+      }
+    }
+
     const info = g.gameInfo
     if (info?.stage !== 'GameStage_GameOver') return null
     const results = info.results?.filter(r => r.scope === 'MatchScope_Game') ?? []
     const result = results[gameNumber - 1] ?? results.at(-1)
     if (!result || (result.result !== 'ResultType_Draw' && (!result.winningTeamId || !this.team))) return null
+    for (const { play, targets } of this.casts) {
+      if (targets.length) play.targets = targets.map(t => t.name)
+    }
     const first = this.turns[0]
     return { event, partial: this.partial, opening: this.opening, turns: this.turns,
       onPlay: first?.turn === 1 ? first.mine : null,
