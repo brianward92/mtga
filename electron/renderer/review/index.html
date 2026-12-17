@@ -24,6 +24,16 @@
         <div><div id="event" class="group"></div><h1></h1></div>
         <div id="score"></div>
       </div>
+      <details id="pool" hidden>
+        <summary><span id="record"></span> Same pool <span id="trail"></span><span>Deck changes &amp; damage</span></summary>
+        <div class="comparison">
+          <h2>Submitted decks</h2>
+          <div id="revisions"></div>
+          <h2>Repeated damage to you</h2>
+          <div id="repeated"></div>
+          <small>Games are numbered oldest first within this pool in the current logs. Damage links jump to the biggest hit in each complete game.</small>
+        </div>
+      </details>
       <section class="chart">
         <div class="legend"><h2>Life totals</h2><span id="cursor"></span><span class="player">You</span><span class="opponent">Opponent</span></div>
         <svg id="life" role="slider" tabindex="0" aria-label="Life totals by turn" aria-describedby="jump" viewBox="0 0 680 144" preserveAspectRatio="none"></svg>
@@ -31,7 +41,8 @@
         <div id="sources"></div>
       </section>
       <div id="stats"></div>
-      <details><summary>Opening hand</summary><div id="opening"></div></details>
+      <details id="kept"><summary>Opening hand</summary><div id="opening"></div></details>
+      <details id="list" hidden><summary></summary><div id="submitted"></div></details>
       <section class="timeline">
         <h2>Turn history</h2>
         <table><thead><tr><th>Turn</th><th>Your cards</th><th>Land played</th><th>Your spells</th><th>Their spells</th><th>Life</th></tr></thead><tbody></tbody></table>

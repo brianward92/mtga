@@ -1,16 +1,12 @@
 import type { GameReview, ReviewCard, ReviewPlay, ReviewReport, TurnReview } from '../../shared/review'
+import { damageBySource } from '../../shared/review-pool'
+import { showDeck, showPool } from './pool'
+import { el, tag } from './dom'
 
 declare global { interface Window { readGameReview(): Promise<ReviewReport> } }
-const el = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
-function tag<K extends keyof HTMLElementTagNameMap>(type: K, text = '', css = '') {
-  const node = document.createElement(type)
-  node.textContent = text
-  node.className = css
-  return node
-}
 
 const score = (t: TurnReview) => `${t.life ?? '–'} / ${t.opponentLife ?? '–'}`
-function lifeChart(turns: TurnReview[]): void {
+function lifeChart(turns: TurnReview[]) {
   const svg = document.querySelector<SVGSVGElement>('#life')!
   svg.replaceChildren()
   function draw(type: string, attrs: Record<string, number | string>, text = '') {
@@ -78,17 +74,7 @@ function lifeChart(turns: TurnReview[]): void {
   const sources = el('#sources')
   sources.replaceChildren()
   for (const to of ['opponent', 'you'] as const) {
-    const totals = new Map<string, { total: number; peak: number; index: number }>()
-    turns.forEach((t, index) => {
-      for (const hit of t.damage) {
-        if (hit.to !== to || hit.source === 'Unknown source') continue
-        const entry = totals.get(hit.source) ?? { total: 0, peak: 0, index }
-        entry.total += hit.amount
-        if (hit.amount > entry.peak) Object.assign(entry, { peak: hit.amount, index })
-        totals.set(hit.source, entry)
-      }
-    })
-    const top = [...totals].sort((a, b) => b[1].total - a[1].total)[0]
+    const top = damageBySource(turns, to)[0]
     if (!top) continue
     const [name, { total, index }] = top
     const b = tag('button')
@@ -113,6 +99,7 @@ function lifeChart(turns: TurnReview[]): void {
     update(selected)
   }
   update(selected)
+  return jump
 }
 
 function card(c: ReviewCard, label?: string) {
@@ -131,8 +118,10 @@ function play(c: ReviewPlay) {
   return node
 }
 
-function select(game: GameReview, button: HTMLButtonElement): void {
-  for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-pressed', String(button === b))
+function select(game: GameReview, games: GameReview[], turnIndex?: number): void {
+  const buttons = document.querySelectorAll<HTMLButtonElement>('nav button')
+  buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(games[i] === game)))
+  buttons[games.indexOf(game)].scrollIntoView({ block: 'nearest' })
   const { turns, opening, result } = game
   const final = turns.at(-1)!
   el('article').hidden = false
@@ -142,7 +131,8 @@ function select(game: GameReview, button: HTMLButtonElement): void {
   el('h1').textContent = `${result} in ${final.turn} ${final.turn === 1 ? 'turn' : 'turns'}`
   el('#score').replaceChildren(tag('b', String(final.life ?? '–'), 'player'), tag('span', ' / '),
     tag('b', String(final.opponentLife ?? '–'), 'opponent'), tag('small', 'Final life'))
-  lifeChart(turns)
+  showPool(games, game, (target, index) => select(target, games, index))
+  const jump = lifeChart(turns)
   const draws = turns.flatMap(t => t.draws)
   const stats = el('#stats')
   stats.replaceChildren()
@@ -157,7 +147,8 @@ function select(game: GameReview, button: HTMLButtonElement): void {
     stats.append(cell)
   }
   el('#opening').replaceChildren(...opening.map(c => card(c)))
-  el('details').hidden = !opening.length
+  el('#kept').hidden = !opening.length
+  showDeck(game.deck)
   const body = el('tbody')
   body.replaceChildren()
   for (const t of turns) {
@@ -189,6 +180,7 @@ function select(game: GameReview, button: HTMLButtonElement): void {
       body.append(hits)
     }
   }
+  if (turnIndex !== undefined) jump(turnIndex)
 }
 
 async function refresh(): Promise<void> {
@@ -202,15 +194,15 @@ async function refresh(): Promise<void> {
     el('article').hidden = true
     status.textContent = unreadable ? 'One or more Arena log files could not be read. Try refreshing.' :
       games.length ? '' : 'No completed Limited games found. Enable Detailed Logs in Arena, finish a game, then refresh.'
-    games.forEach((g, i) => {
+    games.forEach(g => {
       const button = tag('button')
       const label = tag('div')
       label.append(tag('strong', g.event), tag('small', `${g.turns.at(-1)!.turn} turns · ${score(g.turns.at(-1)!)} life`))
       button.append(tag('b', g.result[0], g.result), label)
-      button.onclick = () => select(g, button)
+      button.onclick = () => select(g, games)
       nav.append(button)
-      if (!i) select(g, button)
     })
+    if (games.length) select(games[0], games)
   } catch {
     status.textContent = 'Could not load games. Check Arena log access and refresh.'
   } finally {
