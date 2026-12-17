@@ -28,6 +28,9 @@ button[aria-pressed=true] { border-color:#366164; background:linear-gradient(110
 small { color:var(--muted); display:block; font-size:12px; margin-top:3px }
 footer { padding:12px 4px 0; text-align:center }
 footer button { padding:9px; margin-bottom:7px; border-color:#374964; font-weight:600 }
+footer button:disabled { opacity:.55; cursor:wait }
+#save { color:var(--aqua); background:#17373d; border-color:#315d63 }
+#save:hover { background:#20464b }
 footer small { font-size:11px }
 main { overflow:auto; padding:26px clamp(16px,3vw,46px); background:radial-gradient(ellipse at 85% 0,#1a2e45 0%,transparent 60%) }
 [role=status]:empty { display:none }

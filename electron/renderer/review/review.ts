@@ -3,7 +3,12 @@ import { damageBySource } from '../../shared/review-pool'
 import { showDeck, showPool } from './pool'
 import { el, tag } from './dom'
 
-declare global { interface Window { readGameReview(): Promise<ReviewReport> } }
+declare global {
+  interface Window {
+    readGameReview(): Promise<ReviewReport>
+    saveGameReview(): Promise<boolean>
+  }
+}
 
 const score = (t: TurnReview) => `${t.life ?? '–'} / ${t.opponentLife ?? '–'}`
 function lifeChart(turns: TurnReview[]) {
@@ -183,17 +188,27 @@ function select(game: GameReview, games: GameReview[], turnIndex?: number): void
   if (turnIndex !== undefined) jump(turnIndex)
 }
 
+const snapshot = document.querySelector('#snapshot')
+const refreshButton = el<HTMLButtonElement>('#refresh')
+const saveButton = el<HTMLButtonElement>('#save')
+const note = el('footer small')
+const origin = snapshot ? 'Offline snapshot' : 'From Arena logs on this Mac'
+refreshButton.hidden = !!snapshot
+
 async function refresh(): Promise<void> {
   const status = el('[role=status]')
-  const refreshButton = el<HTMLButtonElement>('#refresh')
+  note.textContent = origin
   refreshButton.disabled = true
+  saveButton.hidden = true
   try {
-    const { games, unreadable } = await window.readGameReview()
+    const { games, unreadable }: ReviewReport = snapshot
+      ? JSON.parse(snapshot.textContent!) : await window.readGameReview()
     const nav = el('nav')
     nav.replaceChildren()
     el('article').hidden = true
-    status.textContent = unreadable ? 'One or more Arena log files could not be read. Try refreshing.' :
-      games.length ? '' : 'No completed Limited games found. Enable Detailed Logs in Arena, finish a game, then refresh.'
+    status.textContent = unreadable ? 'One or more Arena log files could not be read.' :
+      games.length ? '' : snapshot ? 'No games in this snapshot.' :
+      'No completed Limited games found. Enable Detailed Logs in Arena, finish a game, then refresh.'
     games.forEach(g => {
       const button = tag('button')
       const label = tag('div')
@@ -202,12 +217,27 @@ async function refresh(): Promise<void> {
       button.onclick = () => select(g, games)
       nav.append(button)
     })
-    if (games.length) select(games[0], games)
+    if (games.length) {
+      select(games[0], games)
+      saveButton.textContent = games.length === 1 ? 'Save game…' : `Save all ${games.length} games…`
+      saveButton.hidden = !!snapshot || location.protocol !== 'file:'
+    }
   } catch {
-    status.textContent = 'Could not load games. Check Arena log access and refresh.'
+    status.textContent = snapshot ? 'This snapshot could not be opened.' :
+      'Could not load games. Check Arena log access and refresh.'
   } finally {
     refreshButton.disabled = false
   }
 }
-el('#refresh').onclick = refresh
+saveButton.onclick = async () => {
+  saveButton.disabled = refreshButton.disabled = true
+  try {
+    note.textContent = await window.saveGameReview() ? 'Saved for offline review' : origin
+  } catch {
+    note.textContent = 'Could not save the review. Try again.'
+  } finally {
+    saveButton.disabled = refreshButton.disabled = false
+  }
+}
+refreshButton.onclick = refresh
 void refresh()

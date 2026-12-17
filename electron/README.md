@@ -89,14 +89,27 @@ games appear first. The chart uses end-of-turn life. Choose a turn or use
 the arrow keys and Return to jump to its cards. The damage buttons show
 the leading known source by name and jump to its largest hit.
 
+Expand **Same pool** to compare the submitted decks, follow changes in copy
+counts and find cards that damaged you across multiple complete games.
+Select a game to inspect its list or a damage figure to jump to the largest
+hit. Game numbers refer to the visible logs, oldest first within each pool.
+The pool comparison requires a local seat, a matching first-game connection
+and a full main deck and sideboard. It matches the set, format and combined
+printing counts, ignoring the five free basics. Later games of a sideboarded
+match have no assumed deck. The record describes the sample in the logs.
+
 The table distinguishes draws from selections, discards and surveils. An
 arrow beneath a cast shows announced targets when Arena identifies them.
 Targets can change and a spell can fail to resolve. A partial log can omit
 earlier actions. Results come directly from Arena, including concessions.
-Log rotation can remove older games. To keep a local JSON snapshot run
+Log rotation can remove older games. Select **Save all games…** in the
+installed app to keep an interactive HTML copy of the games in the sidebar.
+It opens offline in a browser. To keep a local JSON snapshot run
 `npm run -s review:games > review.json` from this directory. To supply other
-files, append `-- <older-log> <newer-log>` before the redirection. The export
-omits player names, account and match IDs, and hidden opponent cards.
+files, append `-- <older-log> <newer-log>` before the redirection. After
+`npm run build`, use `npm run -s review:games -- --html > review.html` for
+the browser version. Both exports omit player names, account and match IDs,
+sideboards and hidden opponent cards.
 
 ## Visual checkpoints
 

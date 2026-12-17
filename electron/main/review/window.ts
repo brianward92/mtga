@@ -1,9 +1,11 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { loadArenaCards } from '../data/arena-cards'
 import { findBundleRoot } from '../data/bundle'
 import type { ReviewReport } from '../../shared/review'
 import { reviewGames } from './games'
+import { reviewSnapshot } from './snapshot'
 
 let current: BrowserWindow | null = null
 
@@ -25,18 +27,44 @@ export function openGameReview(files: () => string[]): void {
   })
   current = win
   let pending: Promise<ReviewReport> | undefined
+  let latest: ReviewReport | undefined
+  let saving = false
+  const fromReview = (event: IpcMainInvokeEvent) => !win.isDestroyed() &&
+    event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame
   ipcMain.handle('review:games', (event) => {
-    if (win.isDestroyed() || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return
+    if (!fromReview(event)) return
     if (pending) return pending
     const root = findBundleRoot()
     const cards = root ? loadArenaCards(root) : null
-    pending = reviewGames(files(), id => cards?.name(id)).finally(() => { pending = undefined })
+    latest = undefined
+    pending = reviewGames(files(), id => cards?.name(id))
+      .then(report => latest = report).finally(() => { pending = undefined })
     return pending
+  })
+  // The renderer supplies neither a path nor HTML. Export exactly the report
+  // it last received, even if Arena rotates the log while the dialog is open.
+  ipcMain.handle('review:save', async event => {
+    if (!fromReview(event) || saving || !latest?.games.length) return false
+    const report = latest
+    saving = true
+    try {
+      const { canceled, filePath } = await dialog.showSaveDialog(win, {
+        title: 'Save Limited games', defaultPath: 'DraftFM Limited games.html',
+        filters: [{ name: 'Offline HTML', extensions: ['html'] }]
+      })
+      if (canceled || !filePath) return false
+      const html = await reviewSnapshot(join(__dirname, '../renderer'), report)
+      await writeFile(filePath, html, { mode: 0o600 })
+      return true
+    } finally {
+      saving = false
+    }
   })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', e => e.preventDefault())
   win.once('closed', () => {
     ipcMain.removeHandler('review:games')
+    ipcMain.removeHandler('review:save')
     current = null
   })
   win.once('ready-to-show', () => win.show())
