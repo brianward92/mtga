@@ -21,7 +21,7 @@
 //        --deck-scan start with deck OCR enabled (default: off).
 // Stdin control channel (one command per line):
 //   capture on | capture off       enable / disable the frame feed
-//   deck-scan on | deck-scan off   deck OCR: 1 Hz briefly after interaction,
+//   deck-scan on | deck-scan off   deck OCR: up to 2.5 Hz after interaction,
 //                                  one scan per 5 seconds while idle
 //   rate <hz>                      base capture rate (default 4; 0 pauses)
 //   activate                       make Arena the active application again

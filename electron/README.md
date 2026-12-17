@@ -15,8 +15,9 @@ running **locally**, weights bundled, no server.
 - **Card badges** on the pack grid: a frame per card tinted by tier, a chip
   with the pool-conditioned grade (the paper's 13-level ladder), a 5-flame
   conviction signal and the model's within-pack pick probability, `#1`–`#5`
-  tags, and a LEAN/SLAM label on the model's pick. The raw set grade appears
-  beside the pool-conditioned grade when they differ.
+  tags, and a conviction label. A dominant pick in the bottom half of the
+  set reads **best left**. The last card has no choice to evaluate. The set
+  grade appears beside the pool-conditioned grade when they differ.
 - **Draft sidebar**: set·format, P{pack}P{pick}, model and pool rating; a
   fixed-height recommendation block with lazy Scryfall card art and an honest
   probability/pool-fit WHY, scrollable card rules and keyword help, a flip
@@ -38,7 +39,7 @@ running **locally**, weights bundled, no server.
   the currently displayed recommendation image, fetched directly from
   `cards.scryfall.io`; there is no DraftFM server.
 
-## Sealed deck suggestions
+## Draft and Sealed deck guide
 
 Sealed and Traditional Sealed events now show a suggested deck and up to two
 alternatives when Arena logs the pool. The assistant compares all ten color
@@ -50,8 +51,9 @@ Arena's visible deck names and quantities locally and updates **Add**, **Cut**,
 and **In place** as you edit. Cards follow WUBRG, then mana value/name, with
 lands last. Counts include duplicate copies and automatic lands. Add/Cut tabs
 move the panel to uncover the area you need; Hide and ⌘⇧O preserve the session.
-The reader checks up to once per second after interaction, backs off to once
-every five seconds while idle, and stops outside the deckbuilder.
+The reader schedules serial scans at least 400 ms apart for 1.6 seconds
+after interaction, allows two confirmation reads, then backs off to five
+seconds while idle. It stops outside the deckbuilder.
 A matching total is not enough: the guide compares every named card and copy.
 When rows are obscured or offscreen, the guide keeps known counts and asks you
 to scroll the deck list to sync. It never labels an uncertain read complete.
@@ -62,14 +64,39 @@ overlay back, including after an Arena menu. Completed pools remain available
 until replaced by a new event. **Copy Arena deck** copies a complete 40-card list for the
 Arena Decks import screen; it does not change or submit your event deck.
 
-This is model-assisted deckbuilding, not a sealed-trained model or a win-rate
-prediction. The first version uses 23 spells and 17 ordinary basic lands.
+During a partial scan, **Target** shows the full suggested quantities and
+**Review** lists excess copies in freshly observed rows. Once verified,
+the guide shows exact changes. The curve, creature count and land mix always
+describe the selected suggestion. Choose a cut or use the proposed exchange.
+Stack several swaps and undo one at a time. Each preview protects earlier
+additions, respects pool quantities and updates the checklist and export.
+Draft previews also recompute the basic land split.
+
+The builder combines card ratings with curve, creature and mana heuristics.
+The ranking measures fit to those rules. It has no calibrated win probability.
 Review nonbasic fixing, splashes, sideboarding, and set-specific interactions
 manually. Cards without model ratings or usable metadata, and costs requiring
 colorless or snow mana, are excluded and counted in the panel. Incomplete
 builds are labeled and cannot be exported. Deck suggestions require a bundled
 set and Arena's Detailed Logs; reopening Arena can recover an unsubmitted
 pool from its course listing.
+
+## Review Limited games
+
+Use **Review Limited Games…** in the menu bar after a match. Refresh reads
+the current and previous Arena logs locally. The newest 12 completed Limited
+games appear first. The chart uses end-of-turn life. Choose a turn or use
+the arrow keys and Return to jump to its cards. The damage buttons show
+the leading known source by name and jump to its largest hit.
+
+The table distinguishes draws from selections, discards and surveils. An
+arrow beneath a cast shows announced targets when Arena identifies them.
+Targets can change and a spell can fail to resolve. A partial log can omit
+earlier actions. Results come directly from Arena, including concessions.
+Log rotation can remove older games. To keep a local JSON snapshot run
+`npm run -s review:games > review.json` from this directory. To supply other
+files, append `-- <older-log> <newer-log>` before the redirection. The export
+omits player names, account and match IDs, and hidden opponent cards.
 
 ## Visual checkpoints
 

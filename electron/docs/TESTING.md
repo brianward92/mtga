@@ -186,5 +186,11 @@ with each observation.
 - [ ] Without Screen Recording, live tracking explains the missing permission
   while recommendations and log-based saved-deck verification still work.
 - [ ] Deck scanning runs only while Arena's deckbuilder is foregrounded. It
-  checks up to once per second briefly after input, backs off to once every
-  five seconds while idle, and stops outside deckbuilding.
+  schedules serial reads at least 400 ms apart for 1.6 seconds after input,
+  allows two confirmation reads, then checks every five seconds while idle.
+- [ ] With the full suggestion plus one extra copy, the guide says “Cut 1
+  extra card”. Only an exact verified list earns “Deck matches”.
+- [ ] In Review Limited Games, select a completed game. Check that the life
+  chart, opening cards and turn rows change together. Click a leading damage
+  source to focus its largest hit. Confirm spell targets against visible
+  actions, including responses, and look for phantom casts after an undo.
