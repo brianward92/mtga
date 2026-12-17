@@ -18,7 +18,7 @@
 
   --text: #ececf1;
   --text-2: #a4a4b2;
-  --text-3: #6c6c7a;
+  --text-3: #9394a6;
 
   --accent: #6ee7a8;
   --accent-dim: rgba(110, 231, 168, 0.16);
@@ -28,7 +28,7 @@
   --tier-a: #6ee7a8;
   --tier-b: #9ed0f5;
   --tier-c: #d0d0da;
-  --tier-d: #7c7c8a;
+  --tier-d: #a6a7ba;
   /* The pick reads a step brighter than a plain A so it wins on busy art. */
   --tier-top: #7ef2b6;
 
@@ -467,7 +467,7 @@ body.calibrating .sheet { display: none; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.hud-model-msg.empty { visibility: hidden; }
+.hud-model-msg.empty { display: none; }
 
 /* Recommendation / hover detail */
 .hud-rec {
@@ -490,7 +490,8 @@ body.calibrating .sheet { display: none; }
   border: 1px solid var(--hairline);
   border-radius: 0.55rem;
   background: rgba(255, 255, 255, 0.025);
-  object-fit: cover;
+  object-fit: contain;
+  box-shadow: 0 4px 11px #0007, 0 0 0 1px #d8fbff24;
   opacity: 0;
   transition: opacity var(--t);
 }
@@ -574,6 +575,26 @@ body.calibrating .sheet { display: none; }
 .hud-runner-setgrade { width: 2.4rem; text-align: right; font-size: 0.68rem; font-weight: 700; opacity: 0.6; }
 .hud-runner-pct { width: 2.6rem; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); font-size: 0.78rem; }
 .hud-runner.blank td { color: var(--text-3); }
+.hud-runners th, .card-inspector-heading > span {
+  font-size: 0.73rem;
+  font-weight: 750;
+  letter-spacing: .065em;
+  text-transform: uppercase;
+  color: #a5b6cb;
+}
+.hud-runners th { text-align: right; padding: 0 0 0.2rem; }
+.hud-runners th:first-child { text-align: left; }
+.hud-runner.compared {
+  --meter: #6ba6e721;
+  background: linear-gradient(90deg, var(--meter) var(--share), transparent var(--share));
+}
+.hud-runner.compared:first-child { --meter: #65f3bb33; }
+.hud-runner.compared:first-child .hud-runner-pct,
+.hud-runner.compared:first-child .hud-runner-rank { color: var(--tier-top); font-weight: 800; }
+.hud-runner-rank { text-align: center; }
+.hud-runner-pct { width: 3.5rem; }
+.hud-runner-grade { width: 2.65rem; }
+.draft-rail.open .hud-runner-setgrade { opacity: .84; font-size: .83rem; }
 
 /* Pool */
 .hud-pool { display: flex; flex-direction: column; gap: 0.3rem; }
@@ -846,8 +867,9 @@ body.calibrating .sheet { display: none; }
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: transparent;
-  border: 1px solid var(--hairline);
+  background: radial-gradient(ellipse 125% 28% at 0 3%, #17303a 0%, transparent 98%),
+              linear-gradient(170deg, #141725, #0e0e15 66%);
+  border: 1px solid rgba(165, 209, 240, 0.19);
   border-radius: var(--radius);
   pointer-events: auto;
 }
@@ -877,12 +899,12 @@ body.calibrating .sheet { display: none; }
   grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 0.25rem 0.45rem;
 }
-.draft-rail.open:not(.deckbuilding) .deckbuilding-tools { grid-column: 1 / 4; grid-row: 3; justify-self: end; }
+.draft-rail.open:not(.deckbuilding) .deckbuilding-tools { grid-column: 3; grid-row: 2; justify-self: end; }
 .draft-rail.open .hud-title { grid-column: 1; grid-row: 1; }
 .draft-rail.open .hud-pos { grid-column: 2; grid-row: 1; }
 .draft-rail.open .sheet-rating { grid-column: 3; grid-row: 1; }
 .draft-rail.open .hud-dots { grid-column: 1; grid-row: 2; }
-.draft-rail.open .hud-model { grid-column: 2 / 4; grid-row: 2; justify-self: end; }
+.draft-rail.open .hud-model { grid-column: 2; grid-row: 2; justify-self: end; }
 
 .draft-rail.open .sheet {
   position: relative;
@@ -1035,10 +1057,10 @@ body.calibrating .draft-rail.open { display: none; }
 /* Hero: the recommendation gets real presence. */
 .draft-rail.open .hud-rec {
   display: grid;
-  grid-template-columns: minmax(0, 34%) minmax(0, 1fr);
+  grid-template-columns: minmax(0, min(30%, 7.55rem)) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
-  height: 13rem;
-  min-height: 13rem;
+  height: 11.5rem;
+  min-height: 11.5rem;
   padding: 0.55rem 0 0.35rem;
   gap: 0.35rem 0.9rem;
   align-items: flex-start;
@@ -1070,6 +1092,10 @@ body.calibrating .draft-rail.open { display: none; }
 .draft-rail.open .hud-runner-grade { font-size: 1rem; }
 .draft-rail.open .hud-runner-pct { font-size: 1rem; }
 
+@media (max-width: 1120px) {
+  .draft-rail.open:not(.deckbuilding) .hud-model { display: none; }
+  .draft-rail.open:not(.deckbuilding) .hud-dots { grid-column: 1 / 3; }
+}
 /* Pool bar + counts. */
 .draft-rail.open .hud-pool-bar { height: 0.55rem; }
 .draft-rail.open .hud-pool-counts { font-size: 0.85rem; }
@@ -1178,14 +1204,13 @@ body.calibrating .draft-rail.open { display: none; }
    accessible as one scrolling surface in that temporary position. */
 
 /* Fixed inspector slots: swapping hovered cards never moves the pool or ranking. */
-.card-inspector { flex: 0 0 auto; height: 10rem; min-height: 10rem; display: flex; flex-direction: column; border-top: 1px solid var(--border); padding-top: 0.45rem; }
+.card-inspector { flex: 0 0 auto; height: 10rem; min-height: 10rem; display: flex; flex-direction: column; border-top: 1px solid var(--hairline-soft); padding-top: 0.45rem; }
 .card-inspector[hidden] { display: none; }
 .card-inspector-heading { display: flex; align-items: center; justify-content: space-between; height: 1.5rem; flex-shrink: 0; font-size: 0.75rem; color: var(--text-2); }
-.card-inspector-heading button { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
-.card-inspector-rules { overflow-y: auto; min-height: 0; font-size: 0.85rem; line-height: 1.4; padding-right: 0.35rem; }
+.card-inspector-heading button { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--hairline-soft); border-radius: 4px; cursor: pointer; }
+.card-inspector-rules { overflow-y: auto; min-height: 0; font-size: 0.95rem; line-height: 1.4; padding-right: 0.35rem; }
 .card-inspector-rules p { white-space: pre-wrap; margin: 0.3rem 0 0.75rem; }
 .inspector-face-name { font-weight: 600; }
-.draft-rail.open .hud-rec { height: 10rem; min-height: 10rem; }
 .draft-rail.open .hud-rec-name { font-size: 1.1rem; }
 .draft-rail.open .hud-rec-grade { font-size: 2.7rem; }
 .draft-rail.open > .draft-rail-panel { overflow-y: auto; }

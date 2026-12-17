@@ -338,7 +338,8 @@ export class Hud {
       heading.textContent = face.name
       const text = document.createElement('p')
       text.textContent = face.oracleText || 'Rules text is not available for this card.'
-      rules.append(heading, text)
+      if (faces.length > 1) rules.append(heading)
+      rules.append(text)
     }
     const reminders = keywordHelp(faces.map(face => face.oracleText).join('\n'))
     if (reminders.length) {
@@ -372,6 +373,10 @@ export class Hud {
       const row = rows[i]
       const blank = row.name === ''
       r.row.classList.toggle('blank', blank)
+      const share = `${row.pct ?? 0}%`
+      if (r.row.style.getPropertyValue('--share') !== share) r.row.style.setProperty('--share', share)
+      r.row.classList.toggle('compared', row.pct !== null)
+      r.name.title = row.name
       setText(r.rank, row.pct === null ? '' : `#${row.rank}`)
       setText(r.name, row.name)
       setText(r.grade, blank ? '' : row.grade ?? '—')

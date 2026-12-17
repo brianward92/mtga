@@ -70,6 +70,8 @@
 
       <!-- Ranked table (#1–#5): fixed five rows so the top block never reflows -->
       <table class="hud-runners" id="hudRunners" data-testid="hud-ranked" aria-label="Model ranking">
+        <colgroup><col class="hud-runner-rank"><col><col class="hud-runner-grade"><col class="hud-runner-setgrade"><col class="hud-runner-pct"></colgroup>
+        <thead><tr><th colspan="2" scope="col">DraftFM picks</th><th title="Grade for this pool" scope="col">Pool</th><th title="Empty-pool grade when different" scope="col">Set</th><th title="Model pick probability" scope="col">Pick</th></tr></thead>
         <tbody>
           <tr class="hud-runner"><td class="hud-runner-rank">#1</td><td class="hud-runner-name"></td><td class="hud-runner-grade"></td><td class="hud-runner-setgrade"></td><td class="hud-runner-pct"></td></tr>
           <tr class="hud-runner"><td class="hud-runner-rank">#2</td><td class="hud-runner-name"></td><td class="hud-runner-grade"></td><td class="hud-runner-setgrade"></td><td class="hud-runner-pct"></td></tr>
