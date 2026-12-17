@@ -5,6 +5,7 @@
  * but Arena DISPLAYS the pack sorted the way its client sorts cards, using the
  * ordering columns in Arena's own card database:
  *   Order_MythicToCommon  mythic 0, rare 1, uncommon 2, common 3, basic land 4
+ *   Order_LandLast         nonlands before lands within a rarity tier
  *   Order_ColorOrder      mono W U B R G = 0..4; two-colour pairs in a FIXED
  *                         table (WU 5, WB 6, UB 7, UR 8, BR 9, BG 10, RG 11,
  *                         WR 12, WG 13, UG 14); tri-colour 15..24; four 25..29;
@@ -104,24 +105,16 @@ function isArenaOrder(card: DisplayOrderCard): boolean {
 /** Indices into `cards`, in Arena's display order. */
 export function arenaDisplayOrder(cards: ReadonlyArray<DisplayOrderCard>): number[] {
   const exact = hasArenaOrder(cards)
-  return cards
-    .map((card, index) => ({ card, index }))
-    .sort((a, b) => {
-      if (exact) {
-        const [ar, ac, at] = a.card.order!
-        const [br, bc, bt] = b.card.order!
-        if (ar !== br) return ar - br
-        if (ac !== bc) return ac - bc
-        if (at !== bt) return at < bt ? -1 : 1
-        return a.index - b.index
-      }
-      const r = rarityRank(a.card) - rarityRank(b.card)
-      if (r !== 0) return r
-      const c = colorOrder(a.card) - colorOrder(b.card)
-      if (c !== 0) return c
-      const ta = titleKey(a.card.name), tb = titleKey(b.card.name)
-      if (ta !== tb) return ta < tb ? -1 : 1
-      return a.index - b.index
-    })
-    .map(e => e.index)
+  const keys = cards.map((card, index) => {
+    // Arena sorts the front face. A spell with a land on the back stays
+    // among spells. TRK's Artificial Anomaly is a land in the uncommon tier.
+    const front = { ...card, type: card.type?.split('//', 1)[0] }
+    const [rarity, color, title] = exact ? card.order!
+      : [rarityRank(front), colorOrder(front), titleKey(card.name)]
+    return { index, rarity, land: Number(isLand(front)), color, title }
+  })
+  return keys.sort((a, b) =>
+    a.rarity - b.rarity || a.land - b.land || a.color - b.color ||
+    (a.title < b.title ? -1 : a.title > b.title ? 1 : a.index - b.index)
+  ).map(key => key.index)
 }

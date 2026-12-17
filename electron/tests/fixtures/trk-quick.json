@@ -1,0 +1,10 @@
+{
+  "EventName": "QuickDraft_TRK_20261208",
+  "DraftStatus": "PickNext",
+  "PackNumber": 0,
+  "PickNumber": 0,
+  "NumCardsToPick": 1,
+  "DraftPack": ["106790", "106653", "106650", "106613", "106738", "106579", "106701", "106723", "106617", "106853", "106799", "106735", "106657", "106901"],
+  "PickedCards": [],
+  "Result": "Success"
+}
