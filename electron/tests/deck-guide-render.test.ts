@@ -49,3 +49,14 @@ describe('live deck guide rendering', () => {
     expect(guideHtml(plan, pool, {}, undefined)).toContain('Switch Arena to list view and scroll through the deck to sync.')
   })
 })
+
+it('shows targets until the entire rail is verified and prioritises cuts for oversized decks', () => {
+  const counts = { 'White first': 2, 'Blue card': 1, 'Red extra': 2 }
+  const partial = guideHtml(plan, pool, counts, { ...observation(counts, 'uncertain'), total: 8 })
+  expect(partial).toContain('Target <b>4</b>')
+  expect(partial).not.toContain('Add <b>')
+  expect(partial).toContain('Review <b>2</b>')
+  const live = guideHtml(plan, pool, counts, observation(counts))
+  expect(live).toContain('aria-selected="true">Cut <b>2</b>')
+  expect(guideHtml(plan, pool, counts, observation(counts), 'add')).toContain('aria-selected="true">Add <b>1</b>')
+})

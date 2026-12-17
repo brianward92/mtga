@@ -179,8 +179,11 @@ function guideGroup(row: GuideRow): string {
   return colors.length > 1 ? 'Multicolor' : colors.length === 1 ? COLOR_NAMES[colors[0]] : 'Colorless'
 }
 
-function guideRowHtml(row: GuideRow, action: 'add' | 'cut' | 'done'): string {
+function guideRowHtml(row: GuideRow, action: 'add' | 'cut' | 'done' | 'target'): string {
   const name = escapeHtml(row.name)
+  if (action === 'target') return `<div class="guide-row target" data-guide-card="${name}" title="Suggested copies">
+    <span class="guide-delta">${row.target}×</span><span class="guide-name">${name}</span>
+    <span class="guide-mana">${renderManaCost(row.manaCost)}</span></div>`
   const delta = action === 'done' ? '✓' : `${action === 'add' ? '+' : '−'}${row.remaining}`
   const current = action === 'done' ? Math.min(row.current, row.target) : row.current
   return `<div class="guide-row ${action}" data-guide-card="${name}" title="${name}: ${row.current} in Arena, ${row.target} suggested">
@@ -191,7 +194,7 @@ function guideRowHtml(row: GuideRow, action: 'add' | 'cut' | 'done'): string {
   </div>`
 }
 
-function guideGroupsHtml(rows: GuideRow[], action: 'add' | 'cut' | 'done'): string {
+function guideGroupsHtml(rows: GuideRow[], action: 'add' | 'cut' | 'done' | 'target'): string {
   let previous = ''
   return rows.map(row => {
     const label = guideGroup(row)
@@ -211,7 +214,10 @@ export function guideHtml(plan: DeckPlan, pool: readonly CardRow[], counts: Deck
   const complete = verified && !adds && !cuts && observation?.total === plan.total
   const status = observation?.status ?? 'scanning'
   const actual = observation?.total ?? null
-  const tab = selectedTab ?? (adds ? 'add' : cuts ? 'cut' : 'add')
+  // A missing row may simply be off screen. Until totals reconcile, show
+  // the suggested quantities, never a guessed list of missing copies.
+  const targets = verified ? [] : deckGuide(plan, pool, {}).add
+  const tab = selectedTab ?? (verified && cuts && (!adds || (actual ?? 0) > plan.total) ? 'cut' : 'add')
   const syncLabel = status === 'live' ? 'Following Arena' : status === 'saved' ? 'Saved deck' : status === 'permission' ? 'Screen access needed' : status === 'uncertain' ? 'Sync needed' : 'Reading Arena…'
   const fallback = status === 'live' ? 'Click cards in Arena. This list updates automatically.' : status === 'saved' ? 'Open the deck to follow your next edits.' : status === 'permission' ? 'Allow Screen Recording for MTGA Draft Assistant in System Settings.' : 'Switch Arena to list view and scroll through the deck to sync.'
   const instruction = observation?.message || fallback
@@ -223,11 +229,11 @@ export function guideHtml(plan: DeckPlan, pool: readonly CardRow[], counts: Deck
     <div class="guide-progress${complete ? ' complete' : ''}" role="progressbar" aria-label="Suggested cards in place" aria-valuemin="0" aria-valuemax="${plan.total}" aria-valuenow="${matched}"><span style="width:${plan.total ? Math.min(100, 100 * matched / plan.total) : 0}%"></span></div>
     <div class="guide-sync ${verified ? 'verified' : 'pending'}" title="${escapeHtml(instruction)}"><span class="guide-sync-dot" aria-hidden="true"></span><strong>${syncLabel}</strong><span class="guide-sync-instruction">${escapeHtml(instruction)}</span></div>
     <div class="guide-tabs" role="tablist" aria-label="Changes to make in Arena">
-      <button type="button" role="tab" id="guide-tab-add" data-guide-tab="add" aria-controls="guide-panel-add" aria-selected="${tab === 'add'}">Add <b>${adds}</b></button>
-      <button type="button" role="tab" id="guide-tab-cut" data-guide-tab="cut" aria-controls="guide-panel-cut" aria-selected="${tab === 'cut'}">Cut <b>${cuts}</b></button>
+      <button type="button" role="tab" id="guide-tab-add" data-guide-tab="add" aria-controls="guide-panel-add" aria-selected="${tab === 'add'}">${verified ? 'Add' : 'Target'} <b>${verified ? adds : plan.total}</b></button>
+      <button type="button" role="tab" id="guide-tab-cut" data-guide-tab="cut" aria-controls="guide-panel-cut" aria-selected="${tab === 'cut'}">${verified ? 'Cut' : 'Review'} <b>${cuts}</b></button>
     </div>
-    </div><div class="guide-actions" role="tabpanel" id="guide-panel-add" aria-labelledby="guide-tab-add"${tab !== 'add' ? ' hidden' : ''}>${guideGroupsHtml(guide.add, 'add') || `<div class="guide-empty"><span>✓</span><strong>Nothing to add</strong><p>${cuts ? `Open Cut to remove ${cuts} extra ${cuts === 1 ? 'card' : 'cards'}.` : complete ? 'Your deck matches the suggestion.' : 'Waiting to verify the deck in Arena.'}</p></div>`}</div>
-    <div class="guide-actions" role="tabpanel" id="guide-panel-cut" aria-labelledby="guide-tab-cut"${tab !== 'cut' ? ' hidden' : ''}>${guideGroupsHtml(guide.cut, 'cut') || `<div class="guide-empty"><span>✓</span><strong>Nothing to cut</strong><p>${adds ? `Open Add for ${adds} missing ${adds === 1 ? 'card' : 'cards'}.` : complete ? 'Your deck matches the suggestion.' : 'Waiting to verify the deck in Arena.'}</p></div>`}</div>
+    </div><div class="guide-actions" role="tabpanel" id="guide-panel-add" aria-labelledby="guide-tab-add"${tab !== 'add' ? ' hidden' : ''}>${!verified ? guideGroupsHtml(targets, 'target') : guideGroupsHtml(guide.add, 'add') || `<div class="guide-empty"><span>✓</span><strong>Nothing to add</strong><p>${cuts ? `Open Cut to remove ${cuts} extra ${cuts === 1 ? 'card' : 'cards'}.` : complete ? 'Your deck matches the suggestion.' : 'Waiting to verify the deck in Arena.'}</p></div>`}</div>
+    <div class="guide-actions" role="tabpanel" id="guide-panel-cut" aria-labelledby="guide-tab-cut"${tab !== 'cut' ? ' hidden' : ''}>${!verified ? '<p class="deck-meta">Sync the deck to confirm cuts. These are the extra copies last seen.</p>' + guideGroupsHtml(guide.cut, 'cut') : guideGroupsHtml(guide.cut, 'cut') || `<div class="guide-empty"><span>✓</span><strong>Nothing to cut</strong><p>${adds ? `Open Add for ${adds} missing ${adds === 1 ? 'card' : 'cards'}.` : complete ? 'Your deck matches the suggestion.' : 'Waiting to verify the deck in Arena.'}</p></div>`}</div>
     <details class="guide-in-place" data-detail-key="in-place"><summary>In place <span>${matched}</span></summary>${guideGroupsHtml(inPlace, 'done') || '<p class="deck-meta">Matching copies appear here as you add them.</p>'}</details>
   </section>`
 }
@@ -412,7 +418,6 @@ export class Sheet {
       }
       const plan = suggestions?.builds[this.selected]?.plan
       const loading = state.model.state === 'loading' || state.model.state === 'ready'
-      if (plan && !this.tab) this.tab = deckGuide(plan, state.pool, counts).add.length ? 'add' : 'cut'
       this.paint((suggestions ? sealedHtml(suggestions, this.selected, plan ? guideHtml(plan, state.pool, counts, observation, this.tab) : '', draft)
         : `<div class="s-group"><h3 class="sheet-h">${loading ? 'Preparing suggested deck' : 'Deck suggestion unavailable'}</h3><p class="deck-meta">${escapeHtml(packMessage(state, true) || 'Waiting for the pool…')}</p></div>`)
         + `<details class="guide-pool guide-detail" data-detail-key="pool"><summary>Full pool <span>${state.pool.length} cards</span></summary>${poolHtml(state.pool, draft ? state.picks : [], plan?.statusByName ?? null)}</details>`
