@@ -72,10 +72,9 @@ func isArena(_ pid: pid_t) -> Bool {
 /// in this process, which services RunLoop.main.run() and not a main run loop, so an
 /// Arena launched after us would stay invisible forever. The window list and
 /// NSRunningApplication(processIdentifier:) are both read live.
-func arenaPids() -> Set<pid_t> {
+func arenaPids(_ list: [[String: Any]]) -> Set<pid_t> {
   var pids = Set<pid_t>()
-  guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-  else { return pids }
+
   var seen = Set<pid_t>()
   for w in list {
     guard let pid = w[kCGWindowOwnerPID as String] as? pid_t, seen.insert(pid).inserted else { continue }
@@ -94,10 +93,7 @@ func appOk(_ app: NSRunningApplication?) -> Bool {
 /// Frontmost app derived from CGWindowList order (front-to-back). NSWorkspace's
 /// frontmostApplication is KVO-driven and goes stale in a process that never
 /// services the main run loop; the window list is always current.
-func frontmostOk() -> Bool {
-  guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
-    return appOk(NSWorkspace.shared.frontmostApplication)
-  }
+func frontmostOk(_ list: [[String: Any]]) -> Bool {
   for w in list {
     guard let layer = w[kCGWindowLayer as String] as? Int, layer == 0 else { continue }
     guard let b = w[kCGWindowBounds as String] as? [String: CGFloat], (b["Width"] ?? 0) >= 100, (b["Height"] ?? 0) >= 60 else { continue }
@@ -117,6 +113,7 @@ func titleBarHeight(_ pid: pid_t) -> Int {
   return height
 }
 func readTitleBarHeight(_ pid: pid_t) -> Int {
+  guard AXIsProcessTrusted() else { return 28 }
   let application = AXUIElementCreateApplication(pid)
   var windows: CFTypeRef?
   guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &windows) == .success,
@@ -132,10 +129,8 @@ func readTitleBarHeight(_ pid: pid_t) -> Int {
 
 struct ArenaWin { let id: CGWindowID; let frame: CGRect; let pid: pid_t }
 
-func arenaWindow(pids: Set<pid_t>) -> ArenaWin? {
-  guard !pids.isEmpty,
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-  else { return nil }
+func arenaWindow(_ list: [[String: Any]], pids: Set<pid_t>) -> ArenaWin? {
+  guard !pids.isEmpty else { return nil }
   var best: ArenaWin? = nil
   for w in list {
     guard let pid = w[kCGWindowOwnerPID as String] as? pid_t, pids.contains(pid) else { continue }
@@ -206,7 +201,8 @@ let shared = Shared()
 /// Hand activation back to Arena. AppKit calls run on the main queue, which
 /// RunLoop.main.run() services.
 func activateArena() {
-  let pids = arenaPids()
+  guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return }
+  let pids = arenaPids(list)
   DispatchQueue.main.async {
     for pid in pids { NSRunningApplication(processIdentifier: pid)?.activate(options: []) }
   }
@@ -331,6 +327,12 @@ final class Capture {
         filter_reset()
         lastGray = []; lastW = 0; lastH = 0 // force a full frame when re-enabled
         try? await Task.sleep(nanoseconds: 100_000_000)
+        continue
+      }
+      guard CGPreflightScreenCaptureAccess() else {
+        announce(false)
+        filter_reset()
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
         continue
       }
       guard let win = s.win else {
@@ -601,23 +603,24 @@ if inputTap == nil {
 
 DispatchQueue.global(qos: .userInteractive).async {
   var last = ""
-  var pids = arenaPids()
+  var pids = Set<pid_t>()
   var tick = 0
   var lastGeometryChange = Date.distantPast
   var lastHeartbeat = Date.distantPast
   var lastCursor = CGPoint(x: -1, y: -1)
   while true {
     tick += 1
-    if tick % 60 == 0 { pids = arenaPids() }
-    let win = arenaWindow(pids: pids)
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    if pids.isEmpty || tick % 60 == 0 { pids = arenaPids(list) }
+    let win = arenaWindow(list, pids: pids)
     var line = "G NOWIN"
     var fm = false
     if let w = win {
       let r = w.frame
-      fm = frontmostOk()
+      fm = frontmostOk(list)
       line = "G \(Int(r.origin.x.rounded())),\(Int(r.origin.y.rounded())),\(Int(r.width.rounded())),\(Int(r.height.rounded())),\(fm ? 1 : 0),\(titleBarHeight(w.pid))"
-    } else if pids.isEmpty {
-      pids = arenaPids()
+    } else {
+      pids.removeAll()
     }
     shared.setWindow(win, frontmost: fm)
     if let ev = CGEvent(source: nil) {
