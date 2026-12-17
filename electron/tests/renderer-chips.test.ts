@@ -98,7 +98,7 @@ describe('buildChips', () => {
 
   it('keeps the same pool flames on the badge as in the inspector, even for a runaway pick', () => {
     const chips = buildChips([{ ...scored[0], percentile: .2, ev: 9 }, scored[1]], false)
-    expect(chips[0]).toMatchObject({ flames: 1, label: 'SLAM' })
+    expect(chips[0]).toMatchObject({ flames: 1, label: 'BEST LEFT' })
     expect(buildChips([scored[0]], false)[0]).toMatchObject({ grade: 'A', pct: null, rank: null, label: null })
   })
 

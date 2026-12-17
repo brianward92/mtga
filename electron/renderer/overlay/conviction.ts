@@ -1,15 +1,13 @@
 /**
  * Pick conviction (pure logic — unit tested).
  *
- * The overlay's headline number is head-to-head **dominance**, not the
- * model's within-pack softmax. Softmax understates obviousness: a dominant
- * bomb in a 14-card pack reads "66%" only because probability mass spreads
- * over 13 alternatives. Dominance asks the sharper question — what is the
- * model's probability of the top card over the single best alternative?
+ * The displayed percentage comes from the full pack. The short label
+ * compares the two leading candidates and checks the winner's quality.
+ * A low-rated card can dominate a pack of late leftovers.
  *
  *   dominance = sigmoid(ev_A - ev_B)   (A = top card, B = runner-up, by EV)
  *
- * Bands additionally consult **setPct** — the top card's ev_p1p1 percentile
+ * Bands additionally consult the pool-adjusted percentile
  * across the whole set (0..1) — so "OBVIOUS BOMB" is reserved for cards that
  * both crush their pack and sit at the very top of the format.
  *
@@ -70,6 +68,7 @@ export function runnerDominance(
  *
  *   dominance >= 0.97 && setPct >= 0.98 -> OBVIOUS BOMB — just take it, 5 flames, pct
  *   dominance >= 0.90 && setPct >= 0.90 -> BOMB, 5 flames, pct
+ *   dominance >= 0.80 && setPct < 0.50 -> best left
  *   dominance >= 0.80                   -> SLAM, 5 flames if setPct >= 0.75 else 4, pct
  *   dominance >= 0.65                   -> clear pick, 4 flames if setPct >= 0.60 else 3, pct
  *   dominance >= 0.55                   -> lean, 3 flames if setPct >= 0.50 else 2, no pct
@@ -95,7 +94,8 @@ export function bandConviction(
   }
   // Heuristic packs that would have been OBVIOUS BOMB/BOMB land here (>= 0.80)
   if (dominance >= 0.80) {
-    return { flames: sp !== null && sp >= 0.75 ? 5 : 4, label: 'SLAM', dominance, showPct: true, closeCall: false }
+    const label = sp !== null && sp < 0.5 ? 'best left' : 'SLAM'
+    return { flames: sp !== null && sp >= 0.75 ? 5 : 4, label, dominance, showPct: true, closeCall: false }
   }
   if (dominance >= 0.65) {
     return { flames: sp !== null && sp >= 0.60 ? 4 : 3, label: 'clear pick', dominance, showPct: true, closeCall: false }
