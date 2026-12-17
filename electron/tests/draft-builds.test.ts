@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { recommendDraftBuilds, draftManaPenalty, draftManaBase, landSources } from '../shared/draft-builds'
 import { arenaDeckText, recommendSealed } from '../shared/sealed'
 import { DeckAdvisor } from '../shared/deck-advisor'
+import { deckSwaps } from '../shared/deck-swaps'
+import { swapsHtml } from '../renderer/overlay/sheet'
 import { EMPTY_STATE, type DraftState, type CardRow } from '../shared/state'
 function cards(color: string, count: number, quality = .8, over: Partial<CardRow> = {}): CardRow[] {
   return Array.from({ length: count }, (_, i) => ({ grpId: color.charCodeAt(0) * 100 + i,
@@ -19,6 +21,27 @@ describe('draft builds across color counts', () => {
       expect(plan.close.map(c => [c.name, c.count])).toEqual([['Marooned', 3], ['B', 1], ['C', 1]])
       expect(plan.statusByName.B.close).toBe(true)
       expect(plan.total).toBe(40)
+    }
+  })
+  it('previews one physical swap and exports the preview without changing the recommendation', () => {
+    const pool = [...cards('U', 12), ...cards('R', 11), ...cards('U', 3, .4, {
+      name: 'Marooned', type: 'Enchantment', oracleText: 'Tap <that> creature.'
+    })]
+    for (const draft of [true, false]) {
+      const base = (draft ? recommendDraftBuilds(pool) : recommendSealed(pool)).builds[0]
+      const original = JSON.stringify(base)
+      const swaps = deckSwaps(pool, base, draft)
+      expect(swaps).toHaveLength(1)
+      const { build, incoming, outgoing } = swaps[0]
+      expect(incoming.name).toBe('Marooned')
+      expect(build.plan.statusByName.Marooned).toMatchObject({ included: 1, total: 3 })
+      expect(build.plan.statusByName[outgoing.name].included).toBe(0)
+      expect(build.creatures).toBe(22)
+      expect(arenaDeckText(build.plan)).toContain('1 Marooned')
+      expect(arenaDeckText(base.plan)).not.toContain('Marooned')
+      expect(build.plan.basics.reduce((n, b) => n + b.count, 0)).toBe(17)
+      expect(swapsHtml(swaps, 0)).toContain('Tap &lt;that&gt;')
+      expect(JSON.stringify(base)).toBe(original)
     }
   })
   it('compares every feasible color count, preserving pool copies and 40-card totals', () => {

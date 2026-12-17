@@ -997,6 +997,22 @@ try {
   await page.click('[data-guide-tab="add"]')
   await expectDeckbuildingGeometry(page)
   await shot(page, '09-sealed')
+  await page.click('[data-detail-key="swaps"] > summary')
+  const swapName = await page.$eval('[data-swap="0"] strong', el => el.textContent)
+  await page.click('[data-swap="0"]')
+  await waitFor(page, () => {
+    const name = document.querySelector('[data-swap="0"] strong')?.textContent
+    return document.querySelector('.undo-swap')?.textContent.includes(name) &&
+      [...document.querySelectorAll('[data-guide-card]')].some(el => el.dataset.guideCard === name)
+  }, 'one-card preview updates the guide', 3000)
+  await observeDeck(page, [[swapName, 1]])
+  await waitFor(page, () => document.querySelector('[data-swap="0"]')?.getAttribute('aria-pressed') === 'true' &&
+    document.querySelector('[data-guide-tab="cut"]')?.textContent.includes('0'), 'preview survives a deck scan')
+  await page.click('.undo-swap')
+  await waitFor(page, () => !document.querySelector('.undo-swap') &&
+    document.querySelector('[data-guide-tab="cut"]')?.textContent.includes('1'), 'restoring the original list also restores its diff')
+  await observeDeck(page, [[firstGuideName, 1]])
+  await page.click('[data-detail-key="swaps"] > summary')
   const firstLane = await page.$eval('.deck-lane', el => el.textContent)
   await page.click('[data-detail-key="builds"] > summary')
   await page.click('[data-sealed-build="1"]')

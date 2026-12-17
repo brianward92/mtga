@@ -13,6 +13,7 @@ import { COLOR_NAMES, POOL_COLORS, poolSummary, packMessage } from './hud-logic'
 import { escapeHtml, renderManaCost } from './shared'
 import type { Store } from './types'
 import { deckProfile } from '../../shared/deck-profile'
+import { deckSwaps, type DeckSwap } from '../../shared/deck-swaps'
 import { DeckAdvisor } from '../../shared/deck-advisor'
 import { arenaDeckText, isSealed, type SealedRecommendation } from '../../shared/sealed'
 import { deckGuide, guideOrder, type DeckCounts, type GuideRow } from '../../shared/deck-guide'
@@ -223,7 +224,7 @@ function profileHtml(plan: DeckPlan, pool: readonly CardRow[]): string {
 }
 
 /** A live diff against the selected build. Counts only come from observed Arena state. */
-export function guideHtml(plan: DeckPlan, pool: readonly CardRow[], counts: DeckCounts, observation?: DeckObservation, selectedTab?: GuideTab): string {
+export function guideHtml(plan: DeckPlan, pool: readonly CardRow[], counts: DeckCounts, observation?: DeckObservation, selectedTab?: GuideTab, swap?: DeckSwap): string {
   const guide = deckGuide(plan, pool, observation?.scannedCounts ?? counts)
   const adds = guide.add.reduce((n, r) => n + r.remaining, 0)
   // Arena's main-deck rail sorts spells by cost, with lands after spells.
@@ -244,7 +245,8 @@ export function guideHtml(plan: DeckPlan, pool: readonly CardRow[], counts: Deck
   const matchedLabel = verified ? `${matched}/${plan.total} matched` : observation?.observedAt ? `${matched}/${plan.total} last read` : 'Waiting for deck'
   const inPlace = [...guide.add, ...guide.cut, ...guide.done].filter(r => r.current > 0 && r.target > 0).sort(guideOrder)
   return `<section class="deck-guide" data-testid="deck-guide" data-sync-status="${status}">
-    <div class="guide-overview"><div class="guide-heading"><div class="guide-build"><span class="deck-lane">${escapeHtml(plan.laneLabel)}</span><span class="guide-build-label">Suggested deck</span></div><span class="guide-arena-count">${actual === null ? '—' : actual}<small> in Arena</small></span></div>
+    <div class="guide-overview"><div class="guide-heading"><div class="guide-build"><span class="deck-lane">${escapeHtml(plan.laneLabel)}</span><span class="guide-build-label">${swap ? 'Swap preview' : 'Suggested deck'}</span></div><span class="guide-arena-count">${actual === null ? '—' : actual}<small> in Arena</small></span></div>
+    ${swap ? `<button class="undo-swap" type="button" data-swap="-1" title="Return to original list">↶ Undo · ${escapeHtml(swap.incoming.name)}</button>` : ''}
     ${profileHtml(plan, pool)}
     <div class="guide-progress-label"><strong>${complete ? 'Deck matches ✓' : matchedLabel}</strong><span>${plan.spellCount} spells · ${plan.landCount} lands</span></div>
     <div class="guide-progress${complete ? ' complete' : ''}" role="progressbar" aria-label="Suggested cards in place" aria-valuemin="0" aria-valuemax="${plan.total}" aria-valuenow="${matched}"><span style="width:${plan.total ? Math.min(100, 100 * matched / plan.total) : 0}%"></span></div>
@@ -287,12 +289,31 @@ export function deckHtml(plan: DeckPlan, sealed = false, guide = ''): string {
       ${guide || plan.spells.map(deckLine).join('')}
       <div class="deck-lands">${escapeHtml(lands)}</div>
       ${close}
-      <div class="deck-note">${sealed ? 'Model-assisted suggestion, not a win-rate prediction. Uses draft card ratings and creature/curve balance. 17 basic lands; splashes and nonbasic fixing are left for your review.' : "Order is the model's; deck size, land split and splash rules are ours."}</div>
+      <div class="deck-note">${sealed ? 'Model-assisted suggestion, not a win-rate prediction. Uses draft card ratings and creature/curve balance. 17 basic lands; splashes and nonbasic fixing are left for your review.' : "DraftFM rates cards. The builder balances the curve, creatures and mana."}</div>
     </div>`
 }
 
-export function sealedHtml(result: SealedRecommendation, selected = 0, guide = '', draft = false): string {
-  const build = result.builds[selected]
+export function swapsHtml(swaps: DeckSwap[], active: number): string {
+  if (!swaps.length) return ''
+  const rows = swaps.map(({ incoming, outgoing, build }, i) => {
+    const lands = build.plan.basics.map(b => `${b.count} ${renderManaCost(`{${b.color}}`)}`).join(' ')
+    return `<button type="button" data-swap="${i}" aria-pressed="${i === active}">
+      <span class="swap-in">${renderManaCost(incoming.manaCost)} <strong>${escapeHtml(incoming.name)}</strong></span>
+      <span class="swap-out">Cut 1 × ${escapeHtml(outgoing.name)}</span>
+      <span class="swap-meta">${build.creatures} creatures · ${lands}</span>
+    </button>`
+  }).join('')
+  const current = swaps[active]
+  return `<details class="sealed-options guide-detail swap-options" data-detail-key="swaps">
+    <summary>Try a swap <span>${current ? 'Preview active' : swaps.length + ' options'}</span></summary>
+    <p class="deck-meta">Preview one change to this build. The guide and copied deck update. You make the edits in Arena.</p>
+    <div class="sealed-choices"><button type="button" data-swap="-1" aria-pressed="${!current}">Original list</button>${rows}</div>
+    ${current?.incoming.oracleText ? `<p class="deck-note swap-text">${escapeHtml(current.incoming.oracleText)}</p>` : ''}
+  </details>`
+}
+
+export function sealedHtml(result: SealedRecommendation, selected = 0, guide = '', draft = false, swaps: DeckSwap[] = [], active = -1): string {
+  const build = swaps[active]?.build ?? result.builds[selected]
   const omitted = result.unscored || result.unsupportedMana
     ? `<p class="deck-short">Excluded: ${result.unscored} cards without ratings or complete metadata; ${result.unsupportedMana} cards requiring unsupported mana. Review these in your pool.</p>` : ''
   if (!build) return `<div class="s-group"><h3 class="sheet-h">${draft ? 'Draft' : 'Sealed'} deck suggestions</h3><p>No scored build available for this pool.</p>${omitted}</div>`
@@ -305,7 +326,7 @@ export function sealedHtml(result: SealedRecommendation, selected = 0, guide = '
     <span class="deck-meta" data-copy-status role="status"></span>
     <p class="deck-note">${draft ? 'Mana estimates count basic lands and printed land sources. Review conditional lands and fixing spells before committing to extra colors.' : 'Ratings, creature count and curve guide the suggestion. Review splashes and nonbasic fixing.'}</p>
   </details>`
-  return `${deckHtml(build.plan, !draft, guide)}${comparison}`
+  return `${deckHtml(build.plan, !draft, guide)}${swapsHtml(swaps, active)}${comparison}`
 }
 
 /** Render pick history newest-first with agreement and recommendation tags. */
@@ -338,6 +359,8 @@ export class Sheet {
   private renderedKey = ''
   private open = false
   private selected = 0
+  private swaps: DeckSwap[] = []
+  private activeSwap = -1
   private advisor = new DeckAdvisor()
   private sealedResult: SealedRecommendation | null = null
   private lastStore: Store | null = null
@@ -358,14 +381,26 @@ export class Sheet {
         return
       }
       if (!this.sealedResult) return
-      if (button.dataset.sealedBuild !== undefined) {
+      if (button.dataset.swap !== undefined) {
+        const index = Number(button.dataset.swap)
+        if (index !== -1 && !this.swaps[index]) return
+        this.activeSwap = index
+        this.tab = undefined
+        this.renderedKey = ''
+        if (this.lastStore) this.update(this.lastStore)
+        const scroller = this.root.querySelector<HTMLElement>('.sheet-body')
+        if (scroller) scroller.scrollTop = 0
+      } else if (button.dataset.sealedBuild !== undefined) {
         const selected = Number(button.dataset.sealedBuild)
         if (!this.sealedResult.builds[selected]) return
         this.selected = selected
+        this.activeSwap = -1
+        this.tab = undefined
+        this.swaps = []
         this.renderedKey = ''
         if (this.lastStore) this.update(this.lastStore)
       } else if (button.hasAttribute('data-sealed-copy')) {
-        const plan = this.sealedResult.builds[this.selected]?.plan
+        const plan = this.swaps[this.activeSwap]?.build.plan ?? this.sealedResult.builds[this.selected]?.plan
         if (!plan) return
         const status = this.pool.querySelector('[data-copy-status]')
         try {
@@ -416,7 +451,7 @@ export class Sheet {
     // OCR timestamps advance even when nothing visible changed. Keep the same
     // nodes in that case so a click, hover or keyboard focus is not interrupted.
     const key = state.phase === 'complete'
-      ? JSON.stringify([state.phase, state.eventName, state.format, state.set, state.model.state, state.model.modelId, state.model.message, state.pool.map(c => [c.grpId, c.unresolved, c.setPercentile, c.percentile]), this.selected, this.tab,
+      ? JSON.stringify([state.phase, state.eventName, state.format, state.set, state.model.state, state.model.modelId, state.model.message, state.pool.map(c => [c.grpId, c.unresolved, c.setPercentile, c.percentile]), this.selected, this.activeSwap, this.tab,
           observation?.counts, observation?.scannedCounts, observation?.total, observation?.status, observation?.message, !!observation?.observedAt])
       : `${state.seq}:${state.phase}`
     if (key === this.renderedKey) return
@@ -436,10 +471,15 @@ export class Sheet {
       if (suggestions !== this.sealedResult) {
         this.sealedResult = suggestions
         this.selected = 0
+        this.activeSwap = -1
+        this.swaps = []
       }
-      const plan = suggestions?.builds[this.selected]?.plan
+      const base = suggestions?.builds[this.selected]
+      if (base && !this.swaps.length && base.plan.close.length) this.swaps = deckSwaps(state.pool, base, draft)
+      const preview = this.swaps[this.activeSwap]
+      const plan = preview?.build.plan ?? base?.plan
       const loading = state.model.state === 'loading' || state.model.state === 'ready'
-      this.paint((suggestions ? sealedHtml(suggestions, this.selected, plan ? guideHtml(plan, state.pool, counts, observation, this.tab) : '', draft)
+      this.paint((suggestions ? sealedHtml(suggestions, this.selected, plan ? guideHtml(plan, state.pool, counts, observation, this.tab, preview) : '', draft, this.swaps, this.activeSwap)
         : `<div class="s-group"><h3 class="sheet-h">${loading ? 'Preparing suggested deck' : 'Deck suggestion unavailable'}</h3><p class="deck-meta">${escapeHtml(packMessage(state, true) || 'Waiting for the pool…')}</p></div>`)
         + `<details class="guide-pool guide-detail" data-detail-key="pool"><summary>Full pool <span>${state.pool.length} cards</span></summary>${poolHtml(state.pool, draft ? state.picks : [], plan?.statusByName ?? null)}</details>`
         + this.provenance(store))
@@ -451,6 +491,6 @@ export class Sheet {
 
   private provenance(store: Store): string {
     const { state } = store
-    return `<details class="guide-detail" data-detail-key="about"><summary>About this suggestion</summary><p class="deck-meta">${escapeHtml(bundleProvenance(state.snapshot) || 'DraftFM card ratings')}</p><p class="deck-meta">${state.pool.length} pool cards · ${escapeHtml(this.rating.textContent ?? '')}</p><p class="deck-note">Browse W → U → B → R → G, then multicolor, colorless and lands. Within each color, cards follow mana value and title. Counts update from Arena; the suggestion stays fixed while you build.</p></details>`
+    return `<details class="guide-detail" data-detail-key="about"><summary>About this suggestion</summary><p class="deck-meta">${escapeHtml(bundleProvenance(state.snapshot) || 'DraftFM card ratings')}</p><p class="deck-meta">${state.pool.length} pool cards · ${escapeHtml(this.rating.textContent ?? '')}</p><p class="deck-note">Browse W → U → B → R → G, then multicolor, colorless and lands. Within each color, cards follow mana value and title. DraftFM gives each card a first-pick grade. The builder balances grades, curve, creatures and mana. Counts come from Arena. Swap previews last until you change builds or restart.</p></details>`
   }
 }

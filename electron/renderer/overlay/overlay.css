@@ -1302,3 +1302,16 @@ body.calibrating .draft-rail.open { display: none; }
 .build-sources > div > span { font-size: 11px; font-weight: 700; white-space: nowrap; }
 .guide-row.target .guide-delta { color: var(--tier-b); }
 .guide-overview .guide-progress > span { background: linear-gradient(90deg,#59b8e6,#6ee7a8); }
+
+.swap-options .sealed-choices button { display:grid; gap:4px; line-height:1.35; }
+.swap-in { color:var(--text); }
+.swap-in strong { margin-left:4px; }
+.swap-meta, .swap-out { color:var(--text-2); font-weight:450; }
+.swap-options .mana { vertical-align:middle; }
+.swap-options [aria-pressed=true] strong { color:var(--accent); }
+.swap-text { white-space:pre-line; }
+.deck-guide .undo-swap {
+  width:100%; color:var(--accent); background:var(--accent-dim);
+  padding:4px 7px; border:1px solid var(--hairline); border-radius:5px; font-size:11px;
+  text-align:left; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; cursor:pointer;
+}
