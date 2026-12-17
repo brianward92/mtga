@@ -543,8 +543,11 @@ let inputMask = (CGEventMask(1) << CGEventType.leftMouseDown.rawValue) |
   (CGEventMask(1) << CGEventType.rightMouseDown.rawValue) |
   (CGEventMask(1) << CGEventType.scrollWheel.rawValue) |
   (CGEventMask(1) << CGEventType.keyDown.rawValue)
-let inputTap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
+// Opening a keyboard tap on first run prompts for system-wide keystrokes.
+// Use the existing sampling fallback unless access was already granted.
+let inputTap = CGPreflightListenEventAccess() ? CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
   options: .listenOnly, eventsOfInterest: inputMask, callback: { _, type, event, _ in
+    guard shared.snapshot().frontmost else { return Unmanaged.passUnretained(event) }
     if type == .keyDown {
       shared.noteDeckInteraction()
       if event.getIntegerValueField(.keyboardEventKeycode) == 53,
@@ -558,7 +561,7 @@ let inputTap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEven
       shared.noteDeckInteraction(event.location)
     }
     return Unmanaged.passUnretained(event)
-  }, userInfo: nil)
+  }, userInfo: nil) : nil
 if let inputTap, let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, inputTap, 0) {
   CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
   CGEvent.tapEnable(tap: inputTap, enable: true)
@@ -572,6 +575,12 @@ if inputTap == nil {
     var keyEvents = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
     var scrollEvents = CGEventSource.counterForEventType(.combinedSessionState, eventType: .scrollWheel)
     while true {
+      guard shared.snapshot().frontmost else {
+        mouseDown = false
+        escapeDown = false
+        usleep(100_000)
+        continue
+      }
       let down = CGEventSource.buttonState(.combinedSessionState, button: .left) || CGEventSource.buttonState(.combinedSessionState, button: .right)
       if down && !mouseDown, let p = CGEvent(source: nil)?.location {
         shared.noteDeckInteraction(p)
