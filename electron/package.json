@@ -1,6 +1,6 @@
 {
   "name": "mtga-tracker",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "MTGA Draft Assistant — a draft overlay for MTG Arena with local DraftFM recommendations",
   "main": "dist/main/index.js",
   "scripts": {
