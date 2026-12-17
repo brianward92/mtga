@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "bench:overlay": "tsx scripts/bench-overlay.ts",
+    "review:games": "tsx scripts/review-games.ts",
     "e2e": "node tests/e2e/drive.mjs",
     "e2e:visual": "node tests/e2e/drive.mjs --visual",
     "bundle:sets": "cd .. && .venv/bin/python scripts/build_app_bundle.py --all",

@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest'
+import { GameLog, reviewGames } from '../main/review/games'
+
+function message(id: number, fields: object): string {
+  return JSON.stringify({ greToClientEvent: { greToClientMessages: [{
+    systemSeatIds: [2], gameStateMessage: { type: 'GameStateType_Diff', gameStateId: id, ...fields }
+  }] } })
+}
+const gameInfo = { matchID: 'private-id', gameNumber: 1, superFormat: 'SuperFormat_Limited' }
+const start = message(1, {
+  type: 'GameStateType_Full', gameInfo,
+  players: [{ systemSeatNumber: 1, teamId: 11, lifeTotal: 20 }, { systemSeatNumber: 2, teamId: 22, lifeTotal: 20 }],
+  zones: [{ type: 'ZoneType_Hand', ownerSeatId: 2, objectInstanceIds: [120] }],
+  gameObjects: [
+    { instanceId: 120, ownerSeatId: 2, visibility: 'Visibility_Private', viewers: [2], grpId: 10, cardTypes: ['CardType_Land'] },
+    { instanceId: 121, ownerSeatId: 1, visibility: 'Visibility_Private', viewers: [1], grpId: 99 },
+    { instanceId: 122, ownerSeatId: 2, visibility: 'Visibility_Public', grpId: 14 }
+  ]
+})
+const turn = message(2, { turnInfo: { turnNumber: 1, activePlayer: 1, phase: 'Phase_Beginning' } })
+const transfer = (id: number, value: string) => ({
+  type: ['AnnotationType_ZoneTransfer'], affectedIds: [id], details: [{ key: 'category', valueString: [value] }]
+})
+const end = {
+  gameInfo: { ...gameInfo, stage: 'GameStage_GameOver', results: [
+    { scope: 'MatchScope_Game', result: 'ResultType_WinLoss', winningTeamId: 22 },
+    { scope: 'MatchScope_Match', result: 'ResultType_WinLoss', winningTeamId: 11 }
+  ] },
+  annotations: [{ type: ['AnnotationType_ModifiedLife'], affectedIds: [1], details: [{ key: 'life', valueInt32: [-20] }] }]
+}
+
+describe('Limited review', () => {
+  it('matches our team, rolls back a cancelled cast and avoids replaying the prior land drop', () => {
+    const log = new GameLog(id => `Card ${id}`)
+    const lines = [start, turn, message(3, {
+      turnInfo: { turnNumber: 2, activePlayer: 2 },
+      annotations: [transfer(120, 'PlayLand'), transfer(121, 'Draw')]
+    }), message(4, { annotations: [transfer(122, 'CastSpell')] }),
+    message(5, { type: 'GameStateType_Full', prevGameStateId: 3, update: 'GameStateUpdate_Undo',
+      annotations: [transfer(120, 'PlayLand')] }), message(6, end), message(7, end)]
+    for (const line of [...lines, ...lines]) log.readLine(line)
+    expect(log.games).toHaveLength(1)
+    expect(log.games[0]).toMatchObject({
+      onPlay: false, result: 'Win', partial: false, opening: [{ name: 'Card 10', land: true }]
+    })
+    expect(log.games[0].turns.at(-1)).toMatchObject({
+      mine: true, life: 20, opponentLife: 0, spells: [], draws: [], lands: [{ grpId: 10 }]
+    })
+    expect(JSON.stringify(log.games)).not.toMatch(/private-id|Card 99/)
+  })
+
+  it('ignores torn lines, other formats and games without a final result', () => {
+    const log = new GameLog(() => undefined)
+    for (const line of ['{"gameStateMessage":', start.replace('Limited', 'Constructed'), turn,
+      message(3, end).replace('Limited', 'Constructed'), start, turn]) log.readLine(line)
+    expect(log.games).toEqual([])
+  })
+
+  it('uses the correct seat event, preserves separate games and trusts explicit life totals', () => {
+    const log = new GameLog(() => undefined)
+    log.readLine(JSON.stringify({ matchGameRoomStateChangedEvent: { gameRoomInfo: { gameRoomConfig: {
+      matchId: 'private-id', reservedPlayers: [{ systemSeatId: 2, eventId: 'QuickDraft_TRK_20261208' }]
+    } } } }))
+    for (const line of [start, turn, message(3, end)]) log.readLine(line)
+    log.readLine(start.replace('"gameNumber":1', '"gameNumber":2'))
+    log.readLine(turn)
+    log.readLine(message(3, {
+      ...end, players: [{ systemSeatNumber: 1, lifeTotal: 2 }],
+      gameInfo: { ...end.gameInfo, gameNumber: 2, results: [
+        ...end.gameInfo.results, { scope: 'MatchScope_Game', result: 'ResultType_WinLoss', winningTeamId: 11 }
+      ] }
+    }))
+    expect(log.games.map(g => g.result)).toEqual(['Loss', 'Win'])
+    expect(log.games[0].event).toBe('TRK · QuickDraft')
+    expect(log.games[0].turns[0].opponentLife).toBe(2)
+  })
+
+  it('reports a file that vanished while opening without rejecting the review', async () => {
+    expect(await reviewGames(['./does-not-exist/Player.log'], () => undefined)).toEqual({ games: [], unreadable: true })
+  })
+})

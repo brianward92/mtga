@@ -1,0 +1,239 @@
+/**
+ * On-demand review of two-player Limited games. This reducer stays off the
+ * overlay's live tail. Use the engine's game result, never a life threshold.
+ */
+import { createReadStream } from 'node:fs'
+import { createInterface } from 'node:readline'
+import type { GameReview, ReviewCard, ReviewReport, TurnReview } from '../../shared/review'
+import { parseDraftEventName } from '../utils/format-utils'
+
+type CardName = (grpId: number) => string | undefined
+interface Entity {
+  instanceId: number
+  grpId: number
+  visibility: string
+  viewers?: number[]
+  ownerSeatId: number
+  controllerSeatId?: number
+  cardTypes?: string[]
+}
+interface State {
+  type: string
+  gameStateId: number
+  prevGameStateId?: number
+  update?: string
+  gameInfo?: {
+    matchID?: string
+    gameNumber?: number
+    superFormat?: string
+    stage?: string
+    results?: Array<{ scope: string; result: string; winningTeamId?: number }>
+  }
+  players?: Array<{ systemSeatNumber: number; teamId?: number; lifeTotal?: number }>
+  turnInfo?: { turnNumber?: number; activePlayer?: number; phase?: string }
+  zones?: Array<{ type: string; ownerSeatId?: number; objectInstanceIds?: number[] }>
+  gameObjects?: Entity[]
+  diffDeletedInstanceIds?: number[]
+  annotations?: Array<{
+    type: string[]
+    affectedIds?: number[]
+    details?: Array<{ key: string; valueString?: string[]; valueInt32?: number[] }>
+  }>
+}
+
+interface Message {
+  systemSeatIds?: number[]
+  gameStateMessage?: State
+}
+
+class Game {
+  private lastId = -1
+  private cards = new Map<number, { card: ReviewCard; seat: number }>()
+  private hand: number[] = []
+  private life = new Map<number, number>()
+  private team?: number
+  private opponent?: number
+  private opening: ReviewCard[] = []
+  private turns: TurnReview[] = []
+  private partial = false
+  private transfers: Array<{ id: number; list: ReviewCard[] }> = []
+
+  constructor(readonly seat: number, private name: CardName) {}
+
+  consume(g: State, gameNumber: number, event: string): GameReview | null {
+    if (g.gameStateId <= this.lastId) return null
+    // A cancelled target selection, for example, restores a full snapshot
+    // and repeats the annotations of the state it rolled back to.
+    const undo = g.update === 'GameStateUpdate_Undo' && g.prevGameStateId !== undefined
+    const annotations = undo ? [] : g.annotations ?? []
+    if (undo) {
+      while (this.transfers.length && this.transfers.at(-1)!.id > g.prevGameStateId!) {
+        this.transfers.pop()!.list.pop()
+      }
+    }
+    if (g.type === 'GameStateType_Full') {
+      if (!undo && (this.lastId >= 0 || (g.turnInfo?.turnNumber ?? 0) > 0)) this.partial = true
+      this.cards.clear()
+      this.hand = []
+    }
+    this.lastId = g.gameStateId
+
+    for (const id of g.diffDeletedInstanceIds ?? []) this.cards.delete(id)
+    for (const o of g.gameObjects ?? []) {
+      const visible = o.visibility === 'Visibility_Public' ||
+        (o.ownerSeatId === this.seat && o.viewers?.includes(this.seat))
+      if (!visible || !Number.isInteger(o.grpId)) {
+        this.cards.delete(o.instanceId)
+        continue
+      }
+      const card = { grpId: o.grpId, name: this.name(o.grpId) ?? `Arena #${o.grpId}`,
+        land: !!o.cardTypes?.includes('CardType_Land') }
+      this.cards.set(o.instanceId, { card, seat: o.controllerSeatId ?? o.ownerSeatId })
+    }
+    for (const z of g.zones ?? []) {
+      if (z.type === 'ZoneType_Hand' && z.ownerSeatId === this.seat) this.hand = z.objectInstanceIds ?? []
+    }
+
+    // Arena can omit a protobuf zero. Apply deltas first and give any
+    // explicit total in this same state the last word.
+    for (const a of annotations) {
+      if (!a.type.includes('AnnotationType_ModifiedLife')) continue
+      const delta = a.details?.find(d => d.key === 'life')?.valueInt32?.[0]
+      for (const id of a.affectedIds ?? []) {
+        const before = this.life.get(id)
+        if (before !== undefined && delta !== undefined) this.life.set(id, before + delta)
+      }
+    }
+    for (const p of g.players ?? []) {
+      if (p.systemSeatNumber === this.seat) this.team = p.teamId ?? this.team
+      else this.opponent = p.systemSeatNumber
+      if (p.lifeTotal !== undefined) this.life.set(p.systemSeatNumber, p.lifeTotal)
+    }
+
+    const n = g.turnInfo?.turnNumber
+    let turn = this.turns.at(-1)
+    if (n && n !== turn?.turn && g.turnInfo?.activePlayer) {
+      if (!turn && n === 1 && !this.partial && g.turnInfo.phase === 'Phase_Beginning') {
+        this.opening = this.hand.flatMap(id => this.cards.get(id)?.card ?? [])
+        if (this.opening.length !== this.hand.length) this.partial = true
+      }
+      if (n !== (turn?.turn ?? 0) + 1) this.partial = true
+      turn = { turn: n, mine: g.turnInfo.activePlayer === this.seat,
+        life: null, opponentLife: null, draws: [], lands: [], spells: [], opponentSpells: [] }
+      this.turns.push(turn)
+    }
+    if (!turn) return null
+    turn.life = this.life.get(this.seat) ?? null
+    turn.opponentLife = this.opponent == null ? null : this.life.get(this.opponent) ?? null
+    for (const a of annotations) {
+      if (!a.type.includes('AnnotationType_ZoneTransfer')) continue
+      const category = a.details?.find(d => d.key === 'category')?.valueString?.[0]
+      for (const id of a.affectedIds ?? []) {
+        const entry = this.cards.get(id)
+        if (!entry) continue
+        const mine = entry.seat === this.seat
+        let list: ReviewCard[] | undefined
+        if (category === 'CastSpell') list = mine ? turn.spells : turn.opponentSpells
+        if (category === 'PlayLand' && mine) list = turn.lands
+        if (category === 'Draw' && mine) list = turn.draws
+        if (list) {
+          list.push(entry.card)
+          this.transfers.push({ id: g.gameStateId, list })
+        }
+      }
+    }
+
+    const info = g.gameInfo
+    if (info?.stage !== 'GameStage_GameOver') return null
+    const results = info.results?.filter(r => r.scope === 'MatchScope_Game') ?? []
+    const result = results[gameNumber - 1] ?? results.at(-1)
+    if (!result || (result.result !== 'ResultType_Draw' && (!result.winningTeamId || !this.team))) return null
+    const first = this.turns[0]
+    return { event, partial: this.partial, opening: this.opening, turns: this.turns,
+      onPlay: first?.turn === 1 ? first.mine : null,
+      result: result.result === 'ResultType_Draw' ? 'Draw' : result.winningTeamId === this.team ? 'Win' : 'Loss' }
+  }
+}
+
+/** A match can span log rotation. Deduplicate game results across both files. */
+export class GameLog {
+  private match = ''
+  private number = 1
+  private seat = 0
+  private game?: Game
+  private limited = false
+  private rooms = new Map<string, Map<number, string>>()
+  private finished = new Set<string>()
+  readonly games: GameReview[] = []
+
+  constructor(private name: CardName) {}
+
+  readLine(line: string): void {
+    const room = line.includes('"matchGameRoomStateChangedEvent"')
+    if (!room && !line.includes('"gameStateMessage"')) return
+    try {
+      const payload = JSON.parse(line.slice(line.indexOf('{')))
+      if (room) {
+        const config = payload.matchGameRoomStateChangedEvent?.gameRoomInfo?.gameRoomConfig
+        if (config?.matchId) {
+          const events = new Map<number, string>()
+          for (const player of config.reservedPlayers ?? []) {
+            const parsed = parseDraftEventName(player.eventId ?? '')
+            if (parsed) events.set(player.systemSeatId, `${parsed.set} · ${parsed.format}`)
+          }
+          if (events.size) this.rooms.set(config.matchId, events)
+        }
+      }
+      for (const msg of payload.greToClientEvent?.greToClientMessages ?? []) this.readMessage(msg)
+    } catch {
+      // A torn final line, a schema change or a truncated log cannot abort a report.
+      this.game = undefined
+    }
+  }
+
+  private readMessage(msg: Message): void {
+    const g = msg.gameStateMessage
+    if (!g || !Number.isInteger(g.gameStateId)) return
+    const info = g.gameInfo
+    const match = info?.matchID ?? this.match
+    const number = info?.gameNumber ?? (match === this.match ? this.number : 1)
+    if (!match) return
+    if (match !== this.match || number !== this.number) {
+      this.game = undefined
+      this.limited = false
+      this.seat = 0
+      this.match = match
+      this.number = number
+    }
+    this.seat = msg.systemSeatIds?.[0] ?? this.seat
+    const event = this.rooms.get(match)?.get(this.seat)
+    if (info?.superFormat) this.limited = info.superFormat === 'SuperFormat_Limited'
+    const key = `${match}/${number}`
+    if (!this.seat || (!this.limited && !event) || this.finished.has(key)) return
+    this.game ??= new Game(this.seat, this.name)
+    const record = this.game.consume(g, number, event ?? 'Limited')
+    if (record) {
+      this.finished.add(key)
+      this.games.unshift(record)
+      if (this.games.length > 12) this.games.pop()
+      this.game = undefined
+    }
+  }
+}
+
+/** Files in chronological order. The overlay's log watcher returns newest first. */
+export async function reviewGames(files: string[], name: CardName): Promise<ReviewReport> {
+  const log = new GameLog(name)
+  let unreadable = false
+  for (const file of files) {
+    const lines = createInterface({ input: createReadStream(file), crlfDelay: Infinity })
+    try {
+      for await (const line of lines) log.readLine(line)
+    } catch {
+      unreadable = true
+    } finally {
+      lines.close()
+    }
+  }
+  return { games: log.games, unreadable }
+}
