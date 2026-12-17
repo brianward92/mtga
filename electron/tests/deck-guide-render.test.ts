@@ -69,3 +69,10 @@ it('counts actual suggested copies for the curve, including six-plus spells and 
   expect(deckProfile(suggestion, pool).unknown).toBe(1)
   expect(guideHtml(plan, pool, {})).toContain('3 creatures')
 })
+
+it('does not recommend cutting stale copies after rapid edits invalidate the previous scan', () => {
+  const counts = { 'White first': 2, 'Blue card': 1, 'Red extra': 2 }
+  const partial = guideHtml(plan, pool, counts, { ...observation(counts, 'uncertain'), scannedCounts: { 'Blue card': 1 } })
+  expect(partial).not.toContain('Red extra')
+  expect(partial).toContain('Review <b>0</b>')
+})

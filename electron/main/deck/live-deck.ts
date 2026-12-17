@@ -117,10 +117,10 @@ export class LiveDeckTracker {
   get current(): DeckEditingState { return this.value }
 
   setPool(key: string, pool: readonly CardRow[]): void {
+    if (key === this.key) return
     this.names = [...new Set([...pool.map(c => c.name), ...Object.values(BASIC_LAND_NAMES), 'Wastes'])]
     this.poolCopies = {}
     for (const card of pool) this.poolCopies[card.name] = (this.poolCopies[card.name] ?? 0) + 1
-    if (key === this.key) return
     this.key = key
     this.value = { counts: {}, total: null, status: 'scanning', message: 'Reading Arena’s deck…', observedAt: null }
     this.clearEvidence()
@@ -142,7 +142,7 @@ export class LiveDeckTracker {
   /** Call when leaving the deckbuilder even if its OCR feed stops immediately. */
   invalidate(): DeckEditingState {
     this.clearEvidence()
-    return this.value = { ...this.value, status: 'uncertain', message: 'Show Arena’s deck list to sync additions and cuts' }
+    return this.value = { ...this.value, scannedCounts: {}, status: 'uncertain', message: 'Show Arena’s deck list to sync additions and cuts' }
   }
 
   /** Window-relative click fractions. Ignore menus, search/filter chrome, and overlay-owned clicks. */
@@ -175,7 +175,7 @@ export class LiveDeckTracker {
     if (screen.status !== 'ok') {
       this.clearEvidence()
       const permission = screen.reason === 'permission'
-      return this.value = { ...this.value, status: permission ? 'permission' : 'uncertain',
+      return this.value = { ...this.value, scannedCounts: {}, status: permission ? 'permission' : 'uncertain',
         message: permission ? 'Enable Screen Recording for live deck tracking' : 'Waiting for Arena’s deck to be visible' }
     }
     const raw = parseDeckScreen(screen, this.names)
@@ -198,7 +198,7 @@ export class LiveDeckTracker {
       if (previous && previous.count !== count) delete this.seen[name]
       if (evidence.reads >= 2) confirmed[name] = count
     }
-    if (this.totalReads < 2) return { ...this.value, status: 'scanning', message: 'Checking the deck change…' }
+    if (this.totalReads < 2) return { ...this.value, scannedCounts: {}, status: 'scanning', message: 'Checking the deck change…' }
     const parsed = { ...raw, total: raw.total, counts: confirmed }
     const unconfirmedChange = [...this.rowEvidence].some(([name, evidence]) =>
       evidence.reads < 2 && this.value.counts[name] !== evidence.count)
@@ -258,7 +258,7 @@ export class LiveDeckTracker {
     // Retain the previous display during a fresh scan, but never use those
     // hidden rows as proof that the reopened deck is unchanged.
     const displayCounts = this.baselineTrusted ? candidate : { ...this.value.counts, ...candidate }
-    return this.value = { counts: displayCounts, total: parsed.total, status: 'uncertain',
+    return this.value = { counts: displayCounts, scannedCounts: { ...this.seen }, total: parsed.total, status: 'uncertain',
       message: freshBasics ? 'Scroll Arena’s deck list to sync the remaining cards' : 'Scroll to Arena’s lands to check the mana base', observedAt: screen.at }
   }
 }

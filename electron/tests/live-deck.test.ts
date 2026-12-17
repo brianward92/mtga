@@ -188,6 +188,7 @@ describe('live deck observation', () => {
     t.noteClick(.50, .50, 1600)
     const partial = stable(t, screen(19, [['Campus Crier', 1], ['Predictive Preparations', 1]], 2000))
     expect(partial.status).toBe('uncertain')
+    expect(partial.scannedCounts).toEqual({ 'Campus Crier': 1, 'Predictive Preparations': 1 })
     expect(partial.counts.Plains).toBe(9)
     expect(partial.counts.Island).toBe(8)
     expect(partial.message).toContain('lands')

@@ -88,6 +88,8 @@ export interface ModelInfo {
 
 /** Live deck counts observed from Arena; incomplete reads remain explicitly uncertain. */
 export interface DeckEditingState {
+  /** Only quantities confirmed twice since the last edit, for partial scans. */
+  scannedCounts?: Record<string, number>
   counts: Record<string, number>
   total: number | null
   status: 'scanning' | 'live' | 'uncertain' | 'permission' | 'saved'
