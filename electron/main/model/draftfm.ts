@@ -22,6 +22,7 @@ import { readFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import * as ort from 'onnxruntime-node'
 import { parseNpz, halfArrayToFloat32, type NpyData } from './npz'
+import { indexCards, type CardIndex } from '../data/card-index'
 import { loadArenaCards } from '../data/arena-cards'
 
 const POOL_COUNT_CAP = 8
@@ -160,8 +161,7 @@ export class DraftFM {
   private d!: number
   private setSummary: Float32Array | null = null
   private poolNull!: Float32Array
-  private grpToRow = new Map<number, number>()
-  private bundleRoot: string | undefined
+  private readonly grpToRow: ReadonlyMap<number, number>
   private wrId = 33
   private gamesId = 6
   private formatId = OTHER_FORMAT_ID
@@ -169,7 +169,7 @@ export class DraftFM {
   private setScalars!: Float32Array
   private ready: Promise<void>
 
-  private constructor(versionDir: string, private setCode: string, format: string, private assets: SetAssets) {
+  private constructor(versionDir: string, setCode: string, format: string, private assets: SetAssets, index: CardIndex) {
     this.meta = JSON.parse(readFileSync(join(versionDir, 'meta.json'), 'utf8')) as DraftFMMeta
     this.modelId = this.meta.model_id
     this.format = format
@@ -177,23 +177,19 @@ export class DraftFM {
     if (expected && assets.manifestHash && expected !== assets.manifestHash) {
       throw new Error(`featurizer manifest mismatch for ${setCode}: model ${expected.slice(0, 12)} vs assets ${assets.manifestHash.slice(0, 12)}`)
     }
+    if (assets.set !== setCode || assets.n !== index.names.length ||
+        assets.names.length !== assets.n || assets.names.some((name, row) => index.names[row] !== name)) {
+      throw new Error(`Card index does not match the ${setCode} feature rows`)
+    }
+    this.grpToRow = index.rowByGrp
     this.ready = this.init(versionDir)
   }
 
-  /**
-   * Construct + warm (card table encoded once).
-   *
-   * `bundleRoot` supplies Arena's own grpId -> name table. Without it the model
-   * maps grpIds through the same Scryfall-derived aliases the display layer was
-   * corrected away from, so a corrected id shows the right name in the overlay
-   * and is scored as whichever card the old mapping thought it was, and an id
-   * Arena supplied that the aliases never had is scored not at all — dropped
-   * from the softmax, so the rest of the pack is judged as if it were smaller.
-   */
-  static async load(versionDir: string, setCode: string, format: string, assetsPath: string, bundleRoot?: string): Promise<DraftFM> {
+  /** Production passes the display index. Bare assets preserve Python fixture parity. */
+  static async load(versionDir: string, setCode: string, format: string, assetsPath: string, source?: CardIndex | string): Promise<DraftFM> {
     const assets = loadSetAssets(assetsPath)
-    const m = new DraftFM(versionDir, setCode, format, assets)
-    m.bundleRoot = bundleRoot
+    const index = typeof source === 'string' ? indexCards(assets, loadArenaCards(source)) : source ?? indexCards(assets)
+    const m = new DraftFM(versionDir, setCode, format, assets, index)
     await m.ready
     return m
   }
@@ -253,30 +249,6 @@ export class DraftFM {
     const pn = consts.pool_null_input
     this.poolNull = pn.kind === 'f32' ? pn.data : pn.kind === 'f16' ? halfArrayToFloat32(pn.data) : Float32Array.from(pn.data as ArrayLike<number>)
 
-    a.names.forEach((name, row) => {
-      for (const g of a.grpIds[name] ?? []) if (!this.grpToRow.has(g)) this.grpToRow.set(g, row)
-    })
-    // Arena is the authority on which card a grpId is, here as well as in the
-    // display layer. Rows are indexed by card NAME, so Arena's id -> name table
-    // maps straight onto them: it corrects ids the aliases got wrong and adds
-    // ids they never had.
-    if (this.bundleRoot) {
-      const rowOfName = new Map(a.names.map((name, row) => [name, row] as const))
-      const arena = loadArenaCards(this.bundleRoot)
-      let corrected = 0
-      let adopted = 0
-      for (const [grpId, name] of arena.entries()) {
-        const row = rowOfName.get(name)
-        if (row === undefined) continue
-        const current = this.grpToRow.get(grpId)
-        if (current === row) continue
-        if (current === undefined) adopted++; else corrected++
-        this.grpToRow.set(grpId, row)
-      }
-      if (corrected || adopted) {
-        console.log(`[Model] ${this.setCode}: Arena corrected ${corrected} scored ids and supplied ${adopted} missing ones`)
-      }
-    }
     this.wrId = Number(this.meta.serving?.wr_id ?? 33)
     this.gamesId = Number(this.meta.serving?.games_id ?? 6)
     this.formatId = FORMAT_IDS[this.format] ?? OTHER_FORMAT_ID

@@ -35,15 +35,15 @@ export interface ArenaCards {
    * sorted into the wrong block, shifting every badge after it.
    */
   order(grpId: number, name?: string, rarity?: string): ArenaOrder | undefined
-  /** Every (grpId, name) pair, for correcting a set bundle. */
-  entries(): IterableIterator<[number, string]>
+  /** Exact English name to all Arena printing IDs. */
+  printings(name: string): readonly number[]
   readonly size: number
 }
 
 const EMPTY: ArenaCards = {
   name: () => undefined,
   order: () => undefined,
-  entries: function* () {},
+  printings: () => [],
   size: 0
 }
 
@@ -73,6 +73,12 @@ export function loadArenaCards(bundleRoot: string): ArenaCards {
         const grpId = Number(key)
         if (Number.isFinite(grpId) && typeof value === 'string' && value) ids.set(grpId, value)
       }
+      const printings = new Map<string, number[]>()
+      for (const [g, name] of ids) {
+        const group = printings.get(name)
+        if (group) group.push(g)
+        else printings.set(name, [g])
+      }
       const orders = new Map<number, ArenaOrder>()
       for (const [key, value] of Object.entries(raw.order ?? {})) {
         const grpId = Number(key)
@@ -97,7 +103,7 @@ export function loadArenaCards(bundleRoot: string): ArenaCards {
         // and other non-primary rows often carry no keys at all, and one such
         // card drops the whole pack to the reconstruction.
         order: (g, n, r) => orders.get(g) ?? (n === undefined ? undefined : nameOrder(byName, n, r)),
-        entries: () => ids.entries(),
+        printings: name => printings.get(name) ?? [],
         size: ids.size
       }
       if (ids.size === 0) console.warn('[ArenaCards] arena-cards.json parsed but held no ids')

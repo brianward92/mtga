@@ -91,7 +91,7 @@ function parseNpy(buf: Buffer): NpyData {
 }
 
 /** Parse a .npz (zip) buffer into named arrays. */
-export function parseNpz(buf: Buffer): NpzArchive {
+export function parseNpz(buf: Buffer, keys?: readonly string[]): NpzArchive {
   const out: NpzArchive = {}
   // Walk local file headers sequentially (npz archives are simple, no zip64).
   let pos = 0
@@ -113,14 +113,16 @@ export function parseNpz(buf: Buffer): NpzArchive {
       uncompSize = cd.uncompSize
       zip64 = true
     }
-    const raw = buf.subarray(dataStart, dataStart + compSize)
-    let data: Buffer
-    if (method === 0) data = raw
-    else if (method === 8) data = inflateRawSync(raw)
-    else throw new Error(`npz: unsupported compression method ${method} for ${name}`)
-    if (uncompSize && data.length !== uncompSize) throw new Error(`npz: size mismatch for ${name}`)
     const key = name.endsWith('.npy') ? name.slice(0, -4) : name
-    out[key] = parseNpy(Buffer.from(data.buffer, data.byteOffset, data.length))
+    if (!keys || keys.includes(key)) {
+      const raw = buf.subarray(dataStart, dataStart + compSize)
+      let data: Buffer
+      if (method === 0) data = raw
+      else if (method === 8) data = inflateRawSync(raw)
+      else throw new Error(`npz: unsupported compression method ${method} for ${name}`)
+      if (uncompSize && data.length !== uncompSize) throw new Error(`npz: size mismatch for ${name}`)
+      out[key] = parseNpy(Buffer.from(data.buffer, data.byteOffset, data.length))
+    }
     pos = dataStart + compSize
     if (flags & 0x8) {
       // Data descriptor: optional signature, crc, then sizes (4 or 8 bytes each).

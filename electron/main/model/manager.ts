@@ -7,7 +7,9 @@ import { createHash } from 'crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { DraftFM, type CardScore } from './draftfm'
-import { findBundleRoot, readBundleIndex, loadSetBundle, type BundleIndex, type SetBundle } from '../data/bundle'
+import { indexCards } from '../data/card-index'
+import { loadArenaCards } from '../data/arena-cards'
+import { findBundleRoot, readAssetsIdentity, readBundleIndex, loadSetBundle, type BundleIndex, type SetBundle } from '../data/bundle'
 import { gradeForPercentile, percentileOf, type Grade } from '../../shared/grades'
 
 /** Model availability shown by the draft UI. */
@@ -42,7 +44,7 @@ interface Loaded {
   /** grpId -> P1P1 logit, for per-card percentile lookups */
   p1p1ByGrp: Map<number, number>
   /** grpId -> asset row */
-  rowByGrp: Map<number, number>
+  rowByGrp: ReadonlyMap<number, number>
 }
 
 /** First 16 hex digits of the sha256 of a set's assets.npz: its curve cache key. */
@@ -76,21 +78,32 @@ export class ModelManager {
   /** Load static card metadata for a set without loading ONNX sessions. */
   bundleFor(set: string): SetBundle | null { return this.root ? loadSetBundle(this.root, set) : null }
 
-  private identityCache = new Map<string, SetBundle | null>()
-  /**
-   * Infer the set from pack card ids when the log replay missed the event
-   * name (mid-draft relaunch). Picks the bundled set that knows the most ids.
-   */
+  private candidates: Map<number, string[]> | null = null
+
+  /** Require one unambiguous majority. Shared reprints alone cannot identify a set. */
   setForGrpIds(grpIds: number[]): string | null {
-    if (!this.root || grpIds.length === 0) return null
-    let best: string | null = null; let bestHits = 0
-    for (const set of this.sets) {
-      if (!this.identityCache.has(set)) this.identityCache.set(set, this.hasSet(set) ? this.bundleFor(set) : null)
-      const b = this.identityCache.get(set); if (!b) continue
-      let hits = 0; for (const g of grpIds) if (b.cards.has(g)) hits++
-      if (hits > bestHits) { bestHits = hits; best = set }
+    if (!this.root || !grpIds.length) return null
+    if (!this.candidates) {
+      const arena = loadArenaCards(this.root)
+      this.candidates = new Map()
+      for (const set of this.sets) {
+        if (!this.hasSet(set)) continue
+        try {
+          const identity = readAssetsIdentity(join(this.root, 'sets', set, 'assets.npz'))
+          for (const g of indexCards(identity, arena).rowByGrp.keys()) {
+            const candidates = this.candidates.get(g)
+            if (candidates) candidates.push(set)
+            else this.candidates.set(g, [set])
+          }
+        } catch (error) { console.warn(`[Model] Cannot infer ${set}`, error) }
+      }
     }
-    return bestHits * 2 > grpIds.length ? best : null
+    const hits = new Map<string, number>()
+    for (const g of grpIds) {
+      for (const set of this.candidates.get(g) ?? []) hits.set(set, (hits.get(set) ?? 0) + 1)
+    }
+    const [first, second] = [...hits].sort((a, b) => b[1] - a[1])
+    return first && first[1] * 2 > grpIds.length && first[1] !== second?.[1] ? first[0] : null
   }
 
   /** Report model readiness for a requested set and format. */
@@ -133,9 +146,9 @@ export class ModelManager {
     this.loading = (async () => {
       try {
         const old = this.loaded
-        const model = await DraftFM.load(this.index!.modelDir, set, format, bundle.assetsPath, this.root!)
+        const model = await DraftFM.load(this.index!.modelDir, set, format, bundle.assetsPath, bundle)
         const curveInfo = await this.curveFor(model, set, format, assetsDigest(bundle.assetsPath))
-        this.loaded = { key, model, curve: curveInfo.curve, p1p1ByGrp: curveInfo.byGrp, rowByGrp: new Map(model.grpRows()) }
+        this.loaded = { key, model, curve: curveInfo.curve, p1p1ByGrp: curveInfo.byGrp, rowByGrp: bundle.rowByGrp }
         this.lastError = null
         this.failedKey = null
         // Retire the previous model only after the new one is in place, and

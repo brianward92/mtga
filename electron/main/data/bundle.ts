@@ -16,6 +16,7 @@ import type { CardFace } from '../../shared/state'
 import { existsSync, readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
 import { parseNpz } from '../model/npz'
+import { indexCards, type CardIndex, type AssetIdentity } from './card-index'
 import { loadArenaCards } from './arena-cards'
 
 /** Static card identity and display metadata keyed by Arena grpId. */
@@ -45,7 +46,7 @@ export interface CardInfo {
 }
 
 /** One shipped set's assets, card metadata, and draft constants. */
-export interface SetBundle {
+export interface SetBundle extends CardIndex {
   set: string
   dir: string
   assetsPath: string
@@ -55,8 +56,6 @@ export interface SetBundle {
   scryfallUpdatedAt: string | null
   /** grpId → identity, fanned out from name-keyed cards.json via assets grp_ids. */
   cards: Map<number, CardInfo>
-  /** Names in assets row order. */
-  names: string[]
 }
 
 interface BundleSetEntry {
@@ -155,8 +154,8 @@ export function readBundleIndex(root: string): BundleIndex | null {
 }
 
 /** Read names + grp_ids from assets.npz without decoding the feature matrix. */
-export function readAssetsIdentity(assetsPath: string): { names: string[]; grpIds: Record<string, number[]> } {
-  const archive = parseNpz(readFileSync(assetsPath))
+export function readAssetsIdentity(assetsPath: string): AssetIdentity {
+  const archive = parseNpz(readFileSync(assetsPath), ['names', 'grp_ids'])
   const names = archive.names?.kind === 'str' ? archive.names.data : []
   const rawGrpIds = archive.grp_ids?.kind === 'str' ? archive.grp_ids.data[0] ?? '{}' : '{}'
   let parsed: unknown = {}
@@ -213,32 +212,8 @@ export function loadSetBundle(root: string, set: string): SetBundle | null {
     }
   }
 
-  for (const [name, ids] of Object.entries(grpIds)) {
-    for (const value of ids) {
-      const grpId = Number(value)
-      if (!Number.isFinite(grpId) || cards.has(grpId)) continue
-      cards.set(grpId, info(grpId, name))
-    }
-  }
-
-  // Arena is the authority on which card a grpId is. Correct any id it names
-  // differently, and adopt ids the Scryfall-derived map never had, as long as
-  // the card belongs to this set's universe. Both cases were live defects:
-  // 87455 resolved to Plains when Arena calls it an Island, and 87453 (an LCI
-  // Plains that appears in real packs) resolved to nothing at all.
-  let corrected = 0
-  let adopted = 0
-  for (const [grpId, arenaName] of arena.entries()) {
-    if (!(arenaName in byName)) continue
-    const current = cards.get(grpId)
-    if (current?.name === arenaName) continue
-    if (current) corrected++
-    else adopted++
-    cards.set(grpId, info(grpId, arenaName))
-  }
-  if (corrected || adopted) {
-    console.log(`[Bundle] ${set}: Arena corrected ${corrected} card ids and supplied ${adopted} missing ones`)
-  }
+  const identity = indexCards({ names, grpIds }, arena)
+  for (const [grpId, row] of identity.rowByGrp) cards.set(grpId, info(grpId, names[row]))
 
   let picksPerPack = 14
   let manifestHash: string | null = null
@@ -258,7 +233,7 @@ export function loadSetBundle(root: string, set: string): SetBundle | null {
     ?? null
 
   const bundle: SetBundle = {
-    set, dir, assetsPath, picksPerPack, manifestHash, scryfallUpdatedAt, cards, names
+    set, dir, assetsPath, picksPerPack, manifestHash, scryfallUpdatedAt, cards, ...identity
   }
   cache.set(key, bundle)
   return bundle
