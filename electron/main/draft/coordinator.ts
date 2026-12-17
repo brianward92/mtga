@@ -11,7 +11,7 @@ import { EventEmitter } from 'events'
 import type { DraftSessionSnapshot, DraftPickRecord, SubmittedDeck } from '../parser/draft-session'
 import { ModelManager, type ScoredCard } from '../model/manager'
 import { type SetBundle, type CardInfo } from '../data/bundle'
-import { resolveFromArenaDb } from '../data/arena-card-db'
+import { arenaCardsFor, resolveFromArenaDb, type ArenaDbCard } from '../data/arena-card-db'
 import { DraftHistory, type RecordedDraft } from '../data/history'
 import { EMPTY_STATE, type CardRow, type DraftState, type PickRecord } from '../../shared/state'
 import { RESTORE_MAX_AGE_MS } from './completion'
@@ -412,13 +412,13 @@ export class DraftCoordinator extends EventEmitter {
     return { state: s.state, modelId: s.modelId, message: s.message }
   }
 
-  private card(grpId: number): CardInfo | undefined {
+  private card(grpId: number, batch?: ReadonlyMap<number, ArenaDbCard>): CardInfo | undefined {
     const known = this.bundle?.cards.get(grpId)
     if (known) return known
     // Day zero: the client knows a set our bundle predates. Ask Arena's own
     // database before giving up, so a brand-new set is drafted with real card
     // names and Arena's ordering rather than refused as unidentifiable.
-    const live = resolveFromArenaDb(grpId)
+    const live = batch ? batch.get(grpId) : resolveFromArenaDb(grpId)
     if (!live) return undefined
     return {
       grpId,
@@ -437,8 +437,10 @@ export class DraftCoordinator extends EventEmitter {
   }
 
   private rows(grpIds: number[]): CardRow[] {
+    const missing = grpIds.filter(g => !this.bundle?.cards.has(g))
+    const batch = missing.length ? arenaCardsFor(missing) : undefined
     return grpIds.map(grpId => {
-      const c = this.card(grpId)
+      const c = this.card(grpId, batch)
       const intrinsic = this.models.intrinsic(grpId, this.bundle?.set ?? null, this.snapshot?.format ?? this.state.format)
       return {
         grpId,

@@ -13,8 +13,7 @@
  * when Arena is not installed.
  *
  * sqlite3 is shelled out to because the app ships no SQLite binding and this is
- * a rare, small query. It is synchronous with a short timeout: a pack has at
- * most a handful of unknown ids, and each is asked once per client build.
+ * a rare, small query. Batch the entire pack into one read-only query.
  */
 
 import { execFileSync } from 'child_process'
@@ -24,7 +23,7 @@ import { join } from 'path'
 
 const RAW_DIR = join(homedir(), 'Library', 'Application Support', 'com.wizards.mtga', 'Downloads', 'Raw')
 const SQLITE = '/usr/bin/sqlite3'
-const TIMEOUT_MS = 2000
+const TIMEOUT_MS = 250
 // A plain ASCII delimiter rather than a control byte: control characters do
 // not survive every source transform and tooling layer intact, and no card name
 // or type line contains this sequence.
@@ -55,7 +54,8 @@ export interface ArenaDbCard {
 interface Snapshot { path: string; key: string }
 
 const hits = new Map<number, ArenaDbCard>()
-const misses = new Map<number, string>()
+const misses = new Set<number>()
+let snapshotKey: string | undefined
 
 /** Newest Raw_CardDatabase_*.mtga, identified by path+mtime+size. */
 function newestDatabase(): Snapshot | null {
@@ -83,16 +83,18 @@ function letters(codes: string): string {
   return 'WUBRG'.split('').filter(c => set.has(c)).join('')
 }
 
-/** Look one grpId up in Arena's database; null when unknown or unavailable. */
-export function resolveFromArenaDb(grpId: number): ArenaDbCard | null {
-  const cached = hits.get(grpId)
-  if (cached) return cached
+/** Query only uncached IDs. Recheck the database generation once per batch. */
+export function arenaCardsFor(grpIds: number[]): ReadonlyMap<number, ArenaDbCard> {
   const db = newestDatabase()
-  if (!db) return null
-  if (misses.get(grpId) === db.key) return null
-
+  if (db?.key !== snapshotKey) {
+    clearArenaDbCache()
+    snapshotKey = db?.key
+  }
+  if (!db) return hits
+  const pending = [...new Set(grpIds)].filter(g => Number.isSafeInteger(g) && g > 0 && !hits.has(g) && !misses.has(g))
+  if (!pending.length) return hits
   try {
-    const sql = `SELECT t.Loc || '|~|' || IFNULL(ty.Loc,'') || '|~|' || c.Rarity || '|~|'`
+    const sql = `SELECT c.GrpId || '|~|' || t.Loc || '|~|' || IFNULL(ty.Loc,'') || '|~|' || c.Rarity || '|~|'`
       + ` || IFNULL(c.Colors,'') || '|~|' || IFNULL(c.ColorIdentity,'') || '|~|'`
       // Every column needs IFNULL: in SQLite `NULL || 'x'` is NULL, so one null
       // sort column collapsed the WHOLE row to an empty string. The card was
@@ -103,42 +105,54 @@ export function resolveFromArenaDb(grpId: number): ArenaDbCard | null {
       + ` FROM Cards c`
       + ` JOIN Localizations_enUS t ON t.LocId = c.TitleId AND t.Formatted = 1`
       + ` LEFT JOIN Localizations_enUS ty ON ty.LocId = c.TypeTextId AND ty.Formatted = 1`
-      + ` WHERE c.GrpId = ${Math.trunc(grpId)} LIMIT 1;`
+      + ` WHERE c.GrpId IN (${pending.join(',')});`
     const out = execFileSync(SQLITE, ['-readonly', '-noheader', db.path, sql], {
       encoding: 'utf-8',
       timeout: TIMEOUT_MS,
       stdio: ['ignore', 'pipe', 'ignore']
     }).trim()
-    if (!out) { misses.set(grpId, db.key); return null }
-
-    const [rawName, rawType, rarity, colors, identity, oRarity, oColor, oTitle] = out.split(SEP)
-    // Arena wraps hyphenated names in presentation markup: "<nobr>Cat-Gator</nobr>".
-    const name = rawName.replace(/<[^>]*>/g, '').trim()
-    if (!name) { misses.set(grpId, db.key); return null }
-    const card: ArenaDbCard = {
-      name,
-      type: (rawType || '').replace(/<[^>]*>/g, '').trim(),
-      rarity: RARITY[rarity] ?? 'common',
-      colors: letters(colors || ''),
-      colorIdentity: letters(identity || ''),
-      // Only a complete pair of ranks is usable; a partial tuple would sort
-      // ahead of every mythic. The title is normalised the way Arena's own
-      // Order_Title is, or it is not comparable with the shipped keys.
-      order: Number.isFinite(Number(oRarity)) && oRarity !== '' && Number.isFinite(Number(oColor)) && oColor !== ''
-        ? [Number(oRarity), Number(oColor), oTitle || arenaTitleKey(name)]
-        : null
+    for (const line of out.split('\n')) {
+      if (!line) continue
+      const [id, ...fields] = line.split(SEP)
+      const grpId = Number(id)
+      if (!pending.includes(grpId) || fields.length !== 8) continue
+      const card = parseCard(fields)
+      if (card) hits.set(grpId, card)
     }
-    hits.set(grpId, card)
-    return card
+    for (const g of pending) if (!hits.has(g)) misses.add(g)
   } catch {
-    // Missing sqlite3, a locked database, a timeout: fall back to unresolved.
-    misses.set(grpId, db.key)
-    return null
+    // A timeout or a locked database is not a permanent miss.
+  }
+  return hits
+}
+
+export function resolveFromArenaDb(grpId: number): ArenaDbCard | null {
+  return arenaCardsFor([grpId]).get(grpId) ?? null
+}
+
+function parseCard(fields: string[]): ArenaDbCard | null {
+  const [rawName, rawType, rarity, colors, identity, oRarity, oColor, oTitle] = fields
+  // Arena wraps hyphenated names in presentation markup: "<nobr>Cat-Gator</nobr>".
+  const name = rawName.replace(/<[^>]*>/g, '').trim()
+  if (!name) return null
+  return {
+    name,
+    type: (rawType || '').replace(/<[^>]*>/g, '').trim(),
+    rarity: RARITY[rarity] ?? 'common',
+    colors: letters(colors || ''),
+    colorIdentity: letters(identity || ''),
+    // Only a complete pair of ranks is usable; a partial tuple would sort
+    // ahead of every mythic. The title is normalised the way Arena's own
+    // Order_Title is, or it is not comparable with the shipped keys.
+    order: Number.isFinite(Number(oRarity)) && oRarity !== '' && Number.isFinite(Number(oColor)) && oColor !== ''
+      ? [Number(oRarity), Number(oColor), oTitle || arenaTitleKey(name)]
+      : null
   }
 }
 
 /** Test seam. */
 export function clearArenaDbCache(): void {
+  snapshotKey = undefined
   hits.clear()
   misses.clear()
 }

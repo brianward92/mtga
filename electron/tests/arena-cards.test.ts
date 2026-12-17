@@ -11,7 +11,7 @@ import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { findBundleRoot, loadSetBundle } from '../main/data/bundle'
 import { loadArenaCards } from '../main/data/arena-cards'
-import { resolveFromArenaDb } from '../main/data/arena-card-db'
+import { arenaCardsFor, clearArenaDbCache, resolveFromArenaDb } from '../main/data/arena-card-db'
 import { arenaDisplayOrder, hasArenaOrder } from '../shared/display-order'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'resources', 'draftfm')
@@ -54,6 +54,14 @@ describe('live fallback to Arena for ids nothing else knows', () => {
     expect(card?.name).toBe('Island')
     expect(card?.rarity).toBe('land')
     expect(card?.order?.length).toBe(3)
+  })
+
+  it.skipIf(!arenaInstalled)('reads a mixed pack with repeated, missing and invalid ids in one query', () => {
+    clearArenaDbCache()
+    const pack = arenaCardsFor([87455, 87453, 87455, NaN, 1, -3, 2.5])
+    expect(pack.get(87455)?.name).toBe('Island')
+    expect(pack.get(87453)?.name).toBe('Plains')
+    expect(pack.size).toBe(2)
   })
 
   it.skipIf(!arenaInstalled)('returns null for an id Arena does not have, without throwing', () => {
