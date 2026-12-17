@@ -455,6 +455,14 @@ input:focus {
   flex-wrap: wrap;
 }
 
+#inventoryWarning {
+  color: #ffd899;
+  background: #482f22;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 0.85rem;
+}
+
 .inventory-note {
   font-size: 12px;
   color: #8fa2c2;

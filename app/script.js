@@ -56,6 +56,7 @@
   const flavorText = document.getElementById("flavorText");
 
   const currentCount = document.getElementById("currentCount");
+  const inventoryWarning = document.getElementById("inventoryWarning");
   const setCountInput = document.getElementById("setCountInput");
   const setCountSave = document.getElementById("setCountSave");
   const deltaInput = document.getElementById("deltaInput");
@@ -465,10 +466,10 @@
     position.textContent = `${state.index + 1} / ${state.filteredCards.length}`;
 
     const inv = getInventoryForSet(state.currentSet.setCode);
-    const count = inv[card.id] ?? 0;
-    currentCount.textContent = count;
-    setCountInput.value = count;
-    setInventoryEnabled(true);
+    const count = inv?.[card.id] ?? 0;
+    currentCount.textContent = inv ? count : "—";
+    setCountInput.value = inv ? count : "";
+    setInventoryEnabled(!!inv);
 
     prevCard.disabled = state.index === 0;
     nextCard.disabled = state.index >= state.filteredCards.length - 1;
@@ -700,11 +701,17 @@
     rarityBadge.className = "chip";
     position.textContent = "0 / 0";
     currentCount.textContent = "0";
+    showInventoryWarning("");
     setCountInput.value = "";
     hideCardImage();
     setInventoryEnabled(false);
     prevCard.disabled = true;
     nextCard.disabled = true;
+  }
+
+  function showInventoryWarning(message) {
+    inventoryWarning.textContent = message;
+    inventoryWarning.hidden = !message;
   }
 
   function setInventoryEnabled(enabled) {
@@ -776,21 +783,23 @@
     const delta = deltaInput.valueAsNumber;
     if (!Number.isSafeInteger(delta)) return;
     const inv = getInventoryForSet(state.currentSet.setCode);
+    if (!inv) return;
     const current = Number.isSafeInteger(inv[card.id]) ? inv[card.id] : 0;
     const next = mode === "add" ? current + delta : current - delta;
     if (!Number.isSafeInteger(next)) return;
-    persistCount(card, next);
+    persistCount(card, next, inv);
   }
 
-  function persistCount(card, value) {
+  function persistCount(card, value, inventory) {
     if (!Number.isSafeInteger(value)) return;
     const setCode = state.currentSet.setCode;
-    const inv = getInventoryForSet(setCode);
+    const inv = inventory || getInventoryForSet(setCode);
+    if (!inv) return;
     inv[card.id] = value;
     try {
       localStorage.setItem(storageKey(setCode), JSON.stringify(inv));
-    } catch (error) {
-      console.error("Unable to persist inventory count", error);
+    } catch {
+      showInventoryWarning("Count not saved. Check browser storage permissions and available space.");
       return;
     }
     renderCard();
@@ -801,18 +810,32 @@
     const setCode = state.currentSet.setCode;
     const confirmText = `Clear all saved counts for set ${setCode}? This cannot be undone.`;
     if (!window.confirm(confirmText)) return;
-    localStorage.removeItem(storageKey(setCode));
+    try {
+      localStorage.removeItem(storageKey(setCode));
+    } catch {
+      showInventoryWarning("Could not clear counts. Check browser storage permissions.");
+      return;
+    }
     renderCard();
   }
 
   function getInventoryForSet(setCode) {
-    const raw = localStorage.getItem(storageKey(setCode));
-    if (!raw) return {};
+    showInventoryWarning("");
+    let raw;
     try {
-      return JSON.parse(raw) || {};
+      raw = localStorage.getItem(storageKey(setCode));
     } catch {
-      return {};
+      showInventoryWarning("Counts unavailable. Allow browser storage to edit inventory.");
+      return null;
     }
+    if (raw === null) return {};
+    try {
+      const counts = JSON.parse(raw);
+      if (counts && typeof counts === "object" && !Array.isArray(counts) &&
+          Object.values(counts).every(Number.isSafeInteger)) return counts;
+    } catch { /* Preserve the original value for recovery. */ }
+    showInventoryWarning(`Saved counts for ${setCode} are damaged. Editing is disabled to protect them.`);
+    return null;
   }
 
   function storageKey(setCode) {
