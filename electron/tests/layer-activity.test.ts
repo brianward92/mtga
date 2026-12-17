@@ -111,6 +111,33 @@ describe('LayerDetector', () => {
     detector.dispose()
   })
 
+  it('shows the last cards immediately after a partial reveal with no further frames', () => {
+    const poller = new FakePoller()
+    const frame = visiblePackFrame(poller.lastKnown, 14)
+    const detector = detectorFor(poller)
+    const firstWave = { ...frame, data: frame.data.map((v, i) => i >= 43 * frame.width ? 50 : v) }
+    poller.emit('frame', firstWave)
+    expect(detector.state.covered).toBe(false)
+    poller.emit('frame', frame)
+    expect(detector.state.cells).toEqual([])
+    expect(detector.state.covered).toBe(false)
+    detector.dispose()
+  })
+
+  it('measures the occupied part of a sparse grid against dark Arena art', () => {
+    const poller = new FakePoller()
+    const detector = new LayerDetector({
+      poller: poller as unknown as ArenaGeometryPoller, packCount: () => 1,
+      config: () => DEFAULT_CALIBRATION, active: () => true
+    })
+    const frame = visiblePackFrame(poller.lastKnown, 1)
+    poller.emit('frame', { ...frame, data: frame.data.map(v => v === 50 ? 20 : v) })
+    expect(detector.state.covered).toBe(false)
+    poller.emit('frame', { ...frame, data: frame.data.fill(20) })
+    expect(detector.state.covered).toBe(true)
+    detector.dispose()
+  })
+
   it('steps aside the same way on the capture path, with pixel diffs on top', () => {
     const poller = new FakePoller()
     const view = poller.lastKnown

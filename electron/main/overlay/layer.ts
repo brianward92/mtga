@@ -17,7 +17,7 @@ import { screen } from 'electron'
 import type { ArenaGeometryPoller, ArenaRect, HelperFrame } from '../arena-geometry'
 import { packLayout, type CalibrationConfig, type Rect } from '../../shared/layout'
 import { HoverPreviewIntent, hoveredCardIndex, predictPopout } from '../../shared/hover'
-import { detectOcclusion, scaleRect, cardness, CARDNESS_MIN, ABS_DARK, meanLuminanceInRect, frameFromBytes, type GrayFrame } from './occlusion'
+import { detectOcclusion, scaleRect, cardness, CARDNESS_MIN, frameFromBytes, type GrayFrame } from './occlusion'
 
 import type { LayerState } from '../../shared/state'
 
@@ -151,20 +151,32 @@ export class LayerDetector extends EventEmitter {
 
     const frame = frameFromBytes(hf.width, hf.height, hf.data)
     const fsize = { width: frame.width, height: frame.height }
-    const packPx = scaleRect(layout.pack, view, fsize)
     const cellsPx = cellRects.map(r => scaleRect(r, view, fsize))
-    const result = detectOcclusion(frame, this.baseline, packPx, cellsPx)
-
-    const packLum = meanLuminanceInRect(frame, packPx)
-    const score = cardness(frame, packPx, cellsPx) ?? 0
-    const packOnScreen = score >= CARDNESS_MIN && packLum !== null && packLum >= ABS_DARK
-
-    const sizeChanged = this.baseline !== null && (frame.width !== this.baseline.width || frame.height !== this.baseline.height)
-    if (packOnScreen && hoveredIdx < 0 && (this.baseline === null || sizeChanged || score >= this.baselineCardness * 0.9)) {
-      this.baseline = frame
-      this.baselineCardness = score
+    // The grid is fixed even for the last pick. Empty slots can dominate
+    // luminance so compare occupied rows plus a narrow strip of background.
+    const left = Math.min(...cellsPx.map(c => c.x)) - 2
+    const top = Math.min(...cellsPx.map(c => c.y)) - 2
+    const packPx = {
+      x: left, y: top,
+      width: Math.max(...cellsPx.map(c => c.x + c.width)) + 2 - left,
+      height: Math.max(...cellsPx.map(c => c.y + c.height)) + 2 - top
     }
 
+    const result = detectOcclusion(frame, this.baseline, packPx, cellsPx)
+    const score = cardness(frame, packPx, cellsPx) ?? 0
+    const packOnScreen = score >= CARDNESS_MIN && !result.packCovered
+
+    const sizeChanged = this.baseline !== null && (frame.width !== this.baseline.width || frame.height !== this.baseline.height)
+    if (packOnScreen && hoveredIdx < 0 && previewIdx < 0 &&
+        (this.baseline === null || sizeChanged || score >= this.baselineCardness * 0.9)) {
+      // Arena flips cards in waves. A frame accepted as clear must not also
+      // suppress cells that changed since the previous wave. The helper only
+      // emits changed frames, so there may be no subsequent frame to fix it.
+      this.baseline = frame
+      this.baselineCardness = score
+      this.publish(EMPTY)
+      return
+    }
     if (!packOnScreen && (hoveredIdx < 0 || result.packCovered)) {
       this.publish({ cells: [], regions: [], covered: true })
       return
