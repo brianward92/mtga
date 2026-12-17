@@ -197,8 +197,8 @@ describe('DraftCoordinator', () => {
     expect(models.calls).toContainEqual({ set: 'DSK', format: 'QuickDraft', pack: [2, 999], pool: [1], pack0: 0, pick0: 1 })
     expect(models.calls).toContainEqual({ set: 'DSK', format: 'QuickDraft', pack: [999, 2], pool: [1, 2], pack0: 0, pick0: 2 })
     expect(c.current.picks[0]).toMatchObject({ grpId: 1, recommendedGrpId: 2, recommendedName: 'Funeral Room', takenRank: 2, ev: 0.3 })
-    expect(c.current.picks[1]).toMatchObject({ grpId: 2, recommendedGrpId: 2, recommendedName: 'Funeral Room', takenRank: 1, ev: 2.5 })
-    expect(c.current.picks[2]).toMatchObject({ grpId: 999, recommendedGrpId: 2, recommendedName: 'Funeral Room', takenRank: 3, ev: null })
+    expect(c.current.picks[1]).toMatchObject({ grpId: 2, recommendedGrpId: null, recommendedName: null, takenRank: null, ev: null })
+    expect(c.current.picks[2]).toMatchObject({ grpId: 999, recommendedGrpId: null, recommendedName: null, takenRank: null, ev: null })
     expect(c.current.seq).toBeGreaterThan(before)
     // The three replayed picks were persisted as they arrived; the backfill
     // itself writes nothing further, since those rows already exist.
@@ -438,4 +438,39 @@ describe('what the model is told, and what it is credited with', () => {
       expect(row.recommendedGrpId).toBeNull()
     } finally { c.idle() }
   })
+})
+
+it('replays silently, then grades a forced pick without claiming agreement', async () => {
+  const models = stubModels()
+  models.score = vi.fn(async () => ({ modelId: 'm', cards: [
+    { grpId: 2, rank: 1, ev: 1, prob: 1, grade: 'A', percentile: .98 }
+  ] })) as never
+  const c = new DraftCoordinator(models as never, { append() {} } as never)
+  const onState = vi.fn()
+  c.on('state', onState)
+  const live = snap({ currentPack: { pack: 2, pick: 14, grpIds: [2] } })
+  c.setReplaying(true)
+  c.onDraftStart(live)
+  c.onDraftPack(live)
+  expect(onState).not.toHaveBeenCalled()
+  c.resumeAfterReplay()
+  await flush()
+  expect(c.current.cards[0]).toMatchObject({ grade: 'A', rank: null, prob: null })
+  c.onDraftPick(live, { pack: 2, pick: 14, grpIds: [2], packGrpIds: [2] })
+  expect(c.current.picks[0]).toMatchObject({ recommendedGrpId: null, takenRank: null })
+})
+
+it('ends a failed score, then recovers on the next pack', async () => {
+  const models = stubModels()
+  models.score.mockRejectedValueOnce(new Error('inference failed'))
+  const c = new DraftCoordinator(models as never, { append() {} } as never)
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    c.onDraftPack(snap({ currentPack: { pack: 1, pick: 1, grpIds: [1, 2] } }))
+    await flush()
+    expect(c.current).toMatchObject({ scoring: false, model: { state: 'error' } })
+    c.onDraftPack(snap({ currentPack: { pack: 1, pick: 2, grpIds: [1, 2] } }))
+    await flush()
+    expect(c.current).toMatchObject({ scoring: false, model: { state: 'ready' } })
+  } finally { log.mockRestore() }
 })

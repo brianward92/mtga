@@ -16,6 +16,11 @@ import { DraftHistory, type RecordedDraft } from '../data/history'
 import { EMPTY_STATE, type CardRow, type DraftState, type PickRecord } from '../../shared/state'
 import { RESTORE_MAX_AGE_MS } from './completion'
 
+/** One forced card or a single known candidate provides no comparison. */
+function hasChoice(cards: ScoredCard[]): boolean {
+  return new Set(cards.filter(card => card.ev !== null).map(card => card.grpId)).size > 1
+}
+
 /** Converts parser snapshots into renderer-ready draft state and history. */
 export class DraftCoordinator extends EventEmitter {
   private state: DraftState = { ...EMPTY_STATE }
@@ -37,23 +42,23 @@ export class DraftCoordinator extends EventEmitter {
   /** Current snapshot for late-attaching renderers. */
   get current(): DraftState { return this.state }
 
-  /** During log replay nothing is scored/persisted; state is rebuilt silently. */
+  /** Replay persists history but publishes only the final snapshot. */
   setReplaying(on: boolean): void { this.replaying = on }
 
   // ---- parser events ------------------------------------------------------
 
   /** Fill in set/format when the replayed log lacked the EventJoin line. */
   private fill(snap: DraftSessionSnapshot): DraftSessionSnapshot {
-    if (snap.set) return snap
-    const ids = snap.currentPack?.grpIds ?? snap.pool
-    const set = this.models.setForGrpIds(ids)
+    // Keep a resolved session stable through late packs of shared reprints.
+    // A subsequent explicit Arena event always wins.
+    const set = snap.set ?? this.snapshot?.set ?? this.models.setForGrpIds([...(snap.currentPack?.grpIds ?? []), ...snap.pool])
     if (!set) return snap
     const filled = { ...snap, set, format: snap.format ?? (snap.isBotDraft ? 'QuickDraft' : 'PremierDraft') }
     // Draft start may already have run without a set: adopt the bundle now.
-    if (!this.bundle && this.state.phase === 'active') {
+    if (this.snapshot && this.state.phase === 'active' && (set !== this.state.set || filled.format !== this.state.format)) {
       this.bundle = this.models.bundleFor(set)
       const ppp = this.bundle?.picksPerPack ?? 14
-      this.state = { ...this.state, set, format: filled.format, picksPerPack: ppp, totalPicks: 3 * ppp,
+      this.state = { ...this.state, set, format: filled.format, model: this.modelInfo(filled), eventName: snap.eventName, picksPerPack: ppp, totalPicks: 3 * ppp,
         snapshot: { scryfall: this.bundle?.scryfallUpdatedAt ?? null, model: this.models.modelTag } }
       if (!this.replaying) void this.models.ensure(set, filled.format!).then(() => this.refreshModelInfo())
     }
@@ -61,8 +66,10 @@ export class DraftCoordinator extends EventEmitter {
   }
 
   onDraftStart(snap: DraftSessionSnapshot): void {
+    this.snapshot = null
     snap = this.fill(snap)
     this.draftToken++
+    this.scoreToken++
     this.snapshot = snap
     this.bundle = snap.set ? this.models.bundleFor(snap.set) : null
     this.lastScores = null
@@ -73,7 +80,7 @@ export class DraftCoordinator extends EventEmitter {
     this.state = {
       ...EMPTY_STATE,
       phase: 'active',
-      arenaScene: this.state.arenaScene,
+      arenaScene: this.state.arenaScene, warning: this.state.warning,
       set: snap.set, format: snap.format, eventName: snap.eventName, isBotDraft: snap.isBotDraft,
       picksPerPack: ppp, totalPicks: 3 * ppp,
       pool: this.rows(snap.pool),
@@ -88,11 +95,13 @@ export class DraftCoordinator extends EventEmitter {
   }
 
   onDraftPack(snap: DraftSessionSnapshot): void {
-    snap = this.fill(snap)
     if (this.state.phase !== 'active' || !this.snapshot) this.onDraftStart(snap)
+    snap = this.fill(snap)
     this.snapshot = snap
     const cur = snap.currentPack
     if (!cur) return
+    this.lastScores = null
+    this.scoreToken++
     // Learn the pack size from the pack Arena actually dealt, rather than
     // trusting the shipped constant.
     //
@@ -130,14 +139,16 @@ export class DraftCoordinator extends EventEmitter {
   onDraftPick(snap: DraftSessionSnapshot, pick: DraftPickRecord): void {
     snap = this.fill(snap)
     this.snapshot = snap
+    this.scoreToken++
     if (pick.grpIds.length > 0) this.cardsPerPick = pick.grpIds.length
     const takenGrp = pick.grpIds[0]
     const scores = this.lastScores && this.lastScores.pack === pick.pack && this.lastScores.pick === pick.pick ? this.lastScores : null
     // Rank alone is not enough: an unscored pack still ranks its cards, in log
     // order, so a pack the model could not score would otherwise record its
     // first card as "what the model wanted" and pollute the agreement stats.
-    const rec = scores?.cards.find(c => c.rank === 1 && c.ev !== null) ?? null
-    const taken = scores?.cards.find(c => c.grpId === takenGrp) ?? null
+    const compared = scores && hasChoice(scores.cards) ? scores.cards : []
+    const rec = compared.find(c => c.rank === 1 && c.ev !== null)
+    const taken = compared.find(c => c.grpId === takenGrp && c.ev !== null)
     const record: PickRecord = {
       pack: pick.pack, pick: pick.pick,
       grpId: takenGrp, name: this.card(takenGrp)?.name ?? `#${takenGrp}`,
@@ -181,6 +192,7 @@ export class DraftCoordinator extends EventEmitter {
   onDraftEnd(snap: DraftSessionSnapshot): void {
     snap = this.fill(snap)
     this.snapshot = snap
+    this.scoreToken++
     this.state = { ...this.state, phase: 'complete', cards: [], scoring: false, pool: this.rows(snap.pool), seq: this.state.seq + 1 }
     this.publish()
     const at = new Date().toISOString()
@@ -202,19 +214,19 @@ export class DraftCoordinator extends EventEmitter {
     const snap = this.snapshot
     // Nothing in the logs, and nothing from Arena's servers. Fall back to what
     // we recorded ourselves.
-    if (!snap) { this.restoreFromHistory(); return }
+    if (!snap) { this.restoreFromHistory(); if (!this.state.restoredFromHistory) this.publish(); return }
     // Load the model for any draft we replayed into, not just a live one. A
     // completed draft still needs it: the pool carries the grades the deckbuild
     // advisor ranks by, so restarting the app during deckbuilding used to leave
     // every card ungraded and the model stuck reporting "loading" forever.
     if (snap.set && snap.format) void this.models.ensure(snap.set, snap.format).then(() => this.refreshModelInfo())
-    if (snap.state !== 'active') return
-    if (snap.currentPack) {
+    if (snap.state !== 'active') { this.publish(); return }
+    if (snap.currentPack && this.state.cards.length) {
       this.state = { ...this.state, scoring: true, seq: this.state.seq + 1 }
       this.publish()
       void this.score(snap)
-    }
-    void this.backfillPicks(snap)
+    } else this.publish()
+    void this.backfillPicks(snap).catch(err => console.warn('[Draft] History scoring failed', err))
   }
 
   /**
@@ -243,7 +255,7 @@ export class DraftCoordinator extends EventEmitter {
     this.state = {
       ...EMPTY_STATE,
       phase: 'complete',
-      arenaScene: this.state.arenaScene,
+      arenaScene: this.state.arenaScene, warning: this.state.warning,
       set: draft.set, format: draft.format, eventName: draft.eventName,
       isBotDraft: draft.format === 'QuickDraft',
       picksPerPack: ppp, totalPicks: 3 * ppp,
@@ -279,6 +291,7 @@ export class DraftCoordinator extends EventEmitter {
   /** User dismissed: back to idle. */
   idle(): void {
     this.draftToken++
+    this.scoreToken++
     this.snapshot = null
     this.lastScores = null
     this.state = { ...EMPTY_STATE, model: this.models.status(null, null), warning: this.state.warning, seq: this.state.seq + 1 }
@@ -290,10 +303,20 @@ export class DraftCoordinator extends EventEmitter {
   private async score(snap: DraftSessionSnapshot): Promise<void> {
     const cur = snap.currentPack
     if (!cur || !snap.set) { this.state = { ...this.state, scoring: false, seq: this.state.seq + 1 }; this.publish(); return }
-    const token = ++this.scoreToken
+    const token = this.scoreToken
     const format = snap.format ?? 'PremierDraft'
     // Model convention: 0-based pack/pick (parser exposes 1-based).
-    const result = await this.models.score(snap.set, format, cur.grpIds, snap.pool, cur.pack - 1, cur.pick - 1, this.state.picksPerPack)
+    let result
+    try {
+      result = await this.models.score(snap.set, format, cur.grpIds, snap.pool, cur.pack - 1, cur.pick - 1, this.state.picksPerPack)
+    } catch (error) {
+      if (token !== this.scoreToken) return
+      console.error('[Draft] Scoring failed', error)
+      this.state = { ...this.state, scoring: false, seq: this.state.seq + 1,
+        model: { ...this.modelInfo(snap), state: 'error', message: 'Could not score this pack' } }
+      this.publish()
+      return
+    }
     if (token !== this.scoreToken) return // a newer pack superseded this one
     const live = this.snapshot?.currentPack
     if (!live || live.pack !== cur.pack || live.pick !== cur.pick) return
@@ -303,12 +326,14 @@ export class DraftCoordinator extends EventEmitter {
       return
     }
     this.lastScores = { pack: cur.pack, pick: cur.pick, cards: result.cards, modelId: result.modelId }
-    const byGrp = new Map(result.cards.map(c => [c.grpId, c]))
+    const comparison = hasChoice(result.cards)
+    const byGrp = new Map<number, ScoredCard>()
+    for (const c of result.cards) if (!byGrp.has(c.grpId)) byGrp.set(c.grpId, c)
     this.state = {
       ...this.state,
       cards: this.state.cards.map(row => {
         const s = byGrp.get(row.grpId)
-        return s ? { ...row, ev: s.ev, prob: s.prob, rank: s.rank, percentile: s.percentile, grade: s.grade, setPercentile: s.setPercentile, setGrade: s.setGrade } : row
+        return s ? { ...row, ev: s.ev, prob: comparison ? s.prob : null, rank: comparison && s.ev !== null ? s.rank : null, percentile: s.percentile, grade: s.grade, setPercentile: s.setPercentile, setGrade: s.setGrade } : row
       }),
       scoring: false,
       model: this.modelInfo(snap),
@@ -335,13 +360,13 @@ export class DraftCoordinator extends EventEmitter {
     for (const pick of snap.picks) {
       const key = `${pick.pack}-${pick.pick}`
       const record = missing.find(p => p.pack === pick.pack && p.pick === pick.pick)
-      if (record && pick.packGrpIds.length) {
+      if (record && pick.packGrpIds.length > 1) {
         // Model convention: 0-based pack/pick (parser exposes 1-based).
-        const result = await this.models.score(snap.set, format, pick.packGrpIds, [...pool], pick.pack - 1, pick.pick - 1)
+        const result = await this.models.score(snap.set, format, pick.packGrpIds, [...pool], pick.pack - 1, pick.pick - 1, this.state.picksPerPack)
         if (token !== this.draftToken) return // a newer draft started mid-backfill
-        if (result) {
-          const rec = result.cards.find(c => c.rank === 1) ?? null
-          const taken = result.cards.find(c => c.grpId === record.grpId) ?? null
+        if (result && hasChoice(result.cards)) {
+          const rec = result.cards.find(c => c.rank === 1 && c.ev !== null) ?? null
+          const taken = result.cards.find(c => c.grpId === record.grpId && c.ev !== null) ?? null
           filled.set(key, {
             ...record,
             recommendedGrpId: rec?.grpId ?? null,
@@ -362,7 +387,6 @@ export class DraftCoordinator extends EventEmitter {
     this.publish()
   }
 
-  /** Model (re)loaded: refresh model info and re-grade the pool rows (built before load). */
   /**
    * Re-read the model's status and re-grade the pool.
    *
@@ -415,7 +439,7 @@ export class DraftCoordinator extends EventEmitter {
   private rows(grpIds: number[]): CardRow[] {
     return grpIds.map(grpId => {
       const c = this.card(grpId)
-      const intrinsic = this.models.intrinsic(grpId)
+      const intrinsic = this.models.intrinsic(grpId, this.bundle?.set ?? null, this.snapshot?.format ?? this.state.format)
       return {
         grpId,
         name: c?.name ?? `Card #${grpId}`,
@@ -442,6 +466,6 @@ export class DraftCoordinator extends EventEmitter {
   }
 
   private publish(): void {
-    this.emit('state', this.state)
+    if (!this.replaying) this.emit('state', this.state)
   }
 }
