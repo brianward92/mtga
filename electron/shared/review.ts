@@ -21,6 +21,12 @@ export interface PlayerDamage {
   amount: number
 }
 
+/** A pool number compares lists within one report only. */
+export interface ReviewDeck {
+  pool: number
+  cards: Array<{ grpId: number; name: string; count: number }>
+}
+
 export interface TurnReview {
   turn: number
   mine: boolean
@@ -36,6 +42,7 @@ export interface TurnReview {
 
 export interface GameReview {
   event: string
+  deck?: ReviewDeck
   result: 'Win' | 'Loss' | 'Draw'
   onPlay: boolean | null
   partial: boolean

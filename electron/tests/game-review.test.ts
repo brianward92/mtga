@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { GameLog, reviewGames } from '../main/review/games'
+import { ReviewPools } from '../main/review/decks'
 
 function message(id: number, fields: object): string {
   return JSON.stringify({ greToClientEvent: { greToClientMessages: [{
@@ -30,6 +31,47 @@ const end = {
 }
 
 describe('Limited review', () => {
+  it('keeps the submitted main deck and groups only matching pools with the same format', () => {
+    const pools = new ReviewPools(id => ({ 1: 'Swamp', 2: 'Island', 3: 'Drone' }[id]))
+    const first = { deckCards: [1, 3, 3], sideboardCards: [4] }
+    expect(pools.identify('A', first)).toEqual({
+      pool: 1, cards: [{ grpId: 1, count: 1, name: 'Swamp' }, { grpId: 3, count: 2, name: 'Drone' }]
+    })
+    expect(pools.identify('A', { deckCards: [4, 3, 2], sideboardCards: [3] })?.pool).toBe(1)
+    expect(pools.identify('A', { deckCards: [1, 3], sideboardCards: [4] })?.pool).toBe(2)
+    expect(pools.identify('B', first)?.pool).toBe(3)
+    expect(pools.identify('A', { deckCards: [1, 3] })).toBeUndefined()
+    expect(pools.identify('A', { deckCards: [3], sideboardCards: [0] })).toBeUndefined()
+  })
+
+  it('binds a connection to the first full game for its own seat, never a later match or sideboard', () => {
+    const log = new GameLog(id => 'Card ' + id)
+    const connect = (systemSeatIds: number[]) => ({ systemSeatIds, connectResp: {
+      deckMessage: { deckCards: [10, 10], sideboardCards: [98] }
+    } })
+    const batch = (...greToClientMessages: object[]) => JSON.stringify({ greToClientEvent: { greToClientMessages } })
+    function play(matchID: string, seats: number[], number = 1, together = false) {
+      const info = { ...gameInfo, matchID, gameNumber: number, stage: 'GameStage_Start' }
+      const begin = JSON.parse(start).greToClientEvent.greToClientMessages[0]
+      begin.gameStateMessage.gameInfo = info
+      if (seats.length && !together) log.readLine(batch(connect(seats)))
+      log.readLine(JSON.stringify({ matchGameRoomStateChangedEvent: { gameRoomInfo: { gameRoomConfig: {
+        matchId: matchID, reservedPlayers: [{ systemSeatId: 2, eventId: 'QuickDraft_TRK_20261208', courseId: 'secret' }]
+      } } } }))
+      log.readLine(together ? batch(connect(seats), begin) : batch(begin))
+      log.readLine(turn)
+      log.readLine(message(3, { gameInfo: { ...end.gameInfo, matchID, gameNumber: number } }))
+    }
+    play('private-1', [2])
+    play('private-1', [], 2)
+    play('private-2', [2], 1, true)
+    play('private-3', [1])
+    play('private-4', [1, 2])
+    play('private-5', [])
+    expect(log.games.map(g => g.deck?.pool)).toEqual([undefined, undefined, undefined, 1, undefined, 1])
+    expect(JSON.stringify(log.games)).not.toMatch(/private-|secret|Card 98/)
+  })
+
   it('labels damage from uncatalogued tokens using their public subtypes only', () => {
     const log = new GameLog(id => id === 44 ? 'Named token' : undefined)
     const token = { type: 'GameObjectType_Token', ownerSeatId: 1, visibility: 'Visibility_Public',

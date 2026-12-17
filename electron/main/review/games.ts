@@ -6,6 +6,7 @@ import { createReadStream } from 'node:fs'
 import { createInterface } from 'node:readline'
 import type { GameReview, ReviewCard, ReviewPlay, ReviewReport, TurnReview } from '../../shared/review'
 import { parseDraftEventName } from '../utils/format-utils'
+import { ReviewPools, type ConnectionDeck } from './decks'
 
 type CardName = (grpId: number) => string | undefined
 interface Entity {
@@ -59,6 +60,7 @@ interface State {
 
 interface Message {
   systemSeatIds?: number[]
+  connectResp?: { deckMessage?: ConnectionDeck }
   gameStateMessage?: State
 }
 
@@ -240,13 +242,18 @@ export class GameLog {
   private limited = false
   private rooms = new Map<string, Map<number, string>>()
   private finished = new Set<string>()
+  private pools: ReviewPools
+  private connecting?: { seat: number; deck: ConnectionDeck }
+  private submitted?: ConnectionDeck
   readonly games: GameReview[] = []
 
-  constructor(private name: CardName) {}
+  constructor(private name: CardName) {
+    this.pools = new ReviewPools(name)
+  }
 
   readLine(line: string): void {
     const room = line.includes('"matchGameRoomStateChangedEvent"')
-    if (!room && !line.includes('"gameStateMessage"')) return
+    if (!room && !line.includes('"gameStateMessage"') && !line.includes('"connectResp"')) return
     try {
       const payload = JSON.parse(line.slice(line.indexOf('{')))
       if (room) {
@@ -263,13 +270,23 @@ export class GameLog {
       for (const msg of payload.greToClientEvent?.greToClientMessages ?? []) this.readMessage(msg)
     } catch {
       // A torn final line, a schema change or a truncated log cannot abort a report.
+      this.connecting = undefined
       this.game?.markPartial()
     }
   }
 
   private readMessage(msg: Message): void {
+    const localSeat = msg.systemSeatIds?.length === 1 ? msg.systemSeatIds[0] : undefined
+    if (msg.connectResp) {
+      const deck = msg.connectResp.deckMessage
+      this.connecting = localSeat && deck ? { seat: localSeat, deck } : undefined
+    }
     const g = msg.gameStateMessage
     if (!g || !Number.isInteger(g.gameStateId)) return
+    // A connection may arrive before the room or in the same batch as
+    // the initial snapshot. Never reuse its list after sideboarding.
+    const initial = this.connecting
+    this.connecting = undefined
     const info = g.gameInfo
     const match = info?.matchID ?? this.match
     const number = info?.gameNumber ?? (match === this.match ? this.number : 1)
@@ -280,9 +297,12 @@ export class GameLog {
       this.seat = 0
       this.match = match
       this.number = number
+      this.submitted = initial && initial.seat === localSeat && number === 1 &&
+        info?.stage === 'GameStage_Start' && g.type === 'GameStateType_Full'
+        ? initial.deck : undefined
     }
     // A broadcast addressed to both seats cannot identify the local player.
-    if (msg.systemSeatIds?.length === 1 && !this.seat) this.seat = msg.systemSeatIds[0]
+    if (localSeat && !this.seat) this.seat = localSeat
     const event = this.rooms.get(match)?.get(this.seat)
     if (info?.superFormat) this.limited = info.superFormat === 'SuperFormat_Limited'
     const key = `${match}/${number}`
@@ -290,6 +310,10 @@ export class GameLog {
     this.game ??= new Game(this.seat, this.name)
     const record = this.game.consume(g, number, event ?? 'Limited')
     if (record) {
+      if (event && this.submitted) {
+        const deck = this.pools.identify(event, this.submitted)
+        if (deck) record.deck = deck
+      }
       this.finished.add(key)
       this.games.unshift(record)
       if (this.games.length > 12) this.games.pop()
