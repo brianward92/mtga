@@ -94,8 +94,10 @@ class FileTail {
       const stats = await stat(this.filePath)
       size = stats.size
       ino = stats.ino
-    } catch {
-      return // file missing (Arena not started / mid-rotation): keep waiting
+    } catch (error) {
+      // ENOENT is normal before the first Arena launch and during rotation.
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') this.onError(error as Error)
+      return
     }
 
     if (this.lastIno !== null && ino !== this.lastIno) {
@@ -176,11 +178,8 @@ export class LogWatcher extends EventEmitter {
   async start(): Promise<void> {
     this.stopped = false
 
-    if (!existsSync(this.logDirectory)) {
-      this.emit('error', new Error(`MTGA log directory not found: ${this.logDirectory}`))
-      return
-    }
-
+    // The assistant can start before Arena creates its log directory.
+    // Always finish replay and arm the poller, even on a fresh installation.
     // ---- Initial replay: Player-prev.log once, then Player.log from byte 0
     this.emit('replay-start')
 

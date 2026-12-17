@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, afterEach } from 'vitest'
-import { mkdtempSync, writeFileSync, appendFileSync, rmSync } from 'fs'
+import { mkdirSync, mkdtempSync, writeFileSync, appendFileSync, rmSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { LogWatcher } from '../main/parser/watcher'
@@ -59,6 +59,18 @@ describe('LogWatcher', () => {
     await watcher.start()
     return { lines, events }
   }
+
+  it('picks up the first launch of Arena after the assistant has started', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'mtga-watch-'))
+    const folder = join(dir, 'new', 'MTGA')
+    const logPath = join(folder, 'Player.log')
+    const { lines, events } = await startWatcher(logPath)
+    expect(events).toEqual(['replay-start', 'replay-complete'])
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(logPath, 'new draft\n')
+    await waitFor(() => lines.length > 0)
+    expect(lines).toEqual([{ line: 'new draft', replay: false }])
+  })
 
   it('replays the existing file from byte 0 with replay=true, then tails live', async () => {
     dir = mkdtempSync(join(tmpdir(), 'mtga-watch-'))

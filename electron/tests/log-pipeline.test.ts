@@ -72,5 +72,15 @@ describe('draft log pipeline wiring', () => {
       'warning:none',
       'replay-complete'
     ])
+
+    parser.emit('detailed-logs', { enabled: false })
+    const readFailure = new Error('EACCES')
+    watcher.emit('error', readFailure)
+    watcher.emit('error', readFailure)
+    expect(sink.setWarning).toHaveBeenCalledTimes(4)
+    expect(sink.setWarning).toHaveBeenLastCalledWith(expect.stringContaining('Player.log'))
+    watcher.emit('line', 'readable again', false)
+    expect(sink.setWarning).toHaveBeenLastCalledWith(expect.stringContaining('Enable Detailed Logs'))
+    expect(parser.lines).toContain('readable again')
   })
 })
