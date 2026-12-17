@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { recommendDraftBuilds, draftManaPenalty, draftManaBase, landSources } from '../shared/draft-builds'
-import { arenaDeckText } from '../shared/sealed'
+import { arenaDeckText, recommendSealed } from '../shared/sealed'
 import { DeckAdvisor } from '../shared/deck-advisor'
 import { EMPTY_STATE, type DraftState, type CardRow } from '../shared/state'
 function cards(color: string, count: number, quality = .8, over: Partial<CardRow> = {}): CardRow[] {
@@ -11,6 +11,16 @@ function cards(color: string, count: number, quality = .8, over: Partial<CardRow
     grade: 'B', setGrade: 'B', ...over }))
 }
 describe('draft builds across color counts', () => {
+  it('offers distinct close cuts with available copy counts in both draft and sealed', () => {
+    const pool = [...cards('U', 23), ...cards('U', 3, .3, { name: 'Marooned', type: 'Enchantment' }),
+      ...cards('U', 1, .2, { name: 'B' }), ...cards('U', 1, .1, { name: 'C' })]
+    for (const result of [recommendDraftBuilds(pool), recommendSealed(pool)]) {
+      const plan = result.builds[0].plan
+      expect(plan.close.map(c => [c.name, c.count])).toEqual([['Marooned', 3], ['B', 1], ['C', 1]])
+      expect(plan.statusByName.B.close).toBe(true)
+      expect(plan.total).toBe(40)
+    }
+  })
   it('compares every feasible color count, preserving pool copies and 40-card totals', () => {
     const pool = [...cards('U', 8), ...cards('B', 8), ...cards('R', 8), ...cards('G', 8)]
     const before = JSON.stringify(pool)

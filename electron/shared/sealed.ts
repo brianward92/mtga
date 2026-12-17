@@ -100,19 +100,7 @@ export function recommendSealed(pool: ReadonlyArray<CardRow>): SealedRecommendat
         .sort((a, b) => b.percentile! - a.percentile! || a.name.localeCompare(b.name))
       if (!available.length) continue
       const chosen = select(available)
-      // Normalize color membership for hybrid/devoid cards so the common
-      // deck-plan helper's playable count and closest cuts match this lane.
-      const normalized = cards.map(c => ({ ...c, colors: available.includes(c)
-        ? lane.filter(color => c.manaCost.includes(color)).join('') : c.colors }))
-      const selected = chosen.map(c => normalized[cards.indexOf(c)])
-      const plan = buildDeck(normalized, { lane, spells: selected, nonbasicLands: [] })
-      plan.playable = available.length
-      const selectedNames = new Set(chosen.map(c => c.name))
-      const close = available.filter(c => !selectedNames.has(c.name)).slice(0, 3)
-      plan.close = close.map(c => ({ name: c.name, count: 1, manaCost: c.manaCost,
-        grade: c.grade, percentile: c.percentile }))
-      for (const status of Object.values(plan.statusByName)) status.close = false
-      for (const card of close) plan.statusByName[card.name].close = true
+      const plan = buildDeck(cards, { lane, spells: chosen, nonbasicLands: [], available })
       builds.push({ plan, ...facts(chosen), score: value(chosen) })
     }
   }

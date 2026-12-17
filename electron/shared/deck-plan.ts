@@ -3,13 +3,11 @@
  *
  * The draft is over and the pool is known, so the assistant can keep helping:
  * name the lane, say which colours are dead, and propose a 40 built from the
- * model's pool-conditioned grades.
+ * model’s card ratings and explicit constraints on deck shape.
  *
- * DIVISION OF LABOUR. The card ORDER is entirely the model's — we rank by the
- * same pool-conditioned percentile the overlay recommends by, and never invent
- * a rating. Everything about DECK SHAPE is ours: DraftFM scores cards, it has
- * no notion of deck size, land counts, or splashing. Those constants live here,
- * named, so the seam between "the model said" and "we assumed" stays visible.
+ * DraftFM grades cards. The optimizer selects a subset and accounts for
+ * mana sources, curve and creature count. The order within the resulting
+ * list uses card ratings. No deck win probability is inferred.
  */
 import type { CardRow, Grade } from './state'
 import { gradeOrdinal } from './grades'
@@ -67,7 +65,7 @@ function inLane(card: Pick<CardRow, 'colors' | 'colorIdentity' | 'type' | 'manaC
 }
 
 /**
- * Best → worst by the model's pool-conditioned percentile, falling back to the
+ * Best → worst by the available model percentile, falling back to the
  * raw grade ladder when a card never scored. Ties break by name so the same
  * pool always proposes the same 40.
  */
@@ -236,16 +234,15 @@ export function basicSplit(
 }
 
 /** Build the whole recommendation from a finished pool. */
-export function buildDeck(pool: ReadonlyArray<CardRow>, options?: { lane: PoolColor[]; spells: CardRow[]; nonbasicLands: CardRow[] }): DeckPlan {
-  const summary = poolSummary(pool)
+export function buildDeck(pool: ReadonlyArray<CardRow>, options?: { lane: PoolColor[]; spells: CardRow[]; nonbasicLands: CardRow[]; available: CardRow[] }): DeckPlan {
+  // A hybrid card that can be paid for here is not an off-color cut.
+  const summary = poolSummary(options ? pool.filter(c => !options.available.includes(c)) : pool)
   const lane = options?.lane ?? chooseLane(summary)
   const laneLabel = lane.join('/')
 
-  const spellsAvailable = pool.filter(c => !isLand(c) && inLane(c, lane)).sort(byModelRank)
+  // The optimizer has already excluded unknown, unrated and uncastable cards.
+  const spellsAvailable = options?.available ?? pool.filter(c => !isLand(c) && inLane(c, lane)).sort(byModelRank)
   const chosen = options?.spells ?? spellsAvailable.slice(0, TARGET_SPELLS)
-  const remaining = [...spellsAvailable]
-  for (const card of chosen) { const i = remaining.indexOf(card); if (i >= 0) remaining.splice(i, 1) }
-  const missed = remaining
 
   // Non-basic lands that cast our spells earn a slot ahead of a basic.
   const nonbasic = options?.nonbasicLands ?? pool
@@ -269,7 +266,7 @@ export function buildDeck(pool: ReadonlyArray<CardRow>, options?: { lane: PoolCo
   for (const card of nonbasic) statusByName[card.name].included += 1
   // "Close" is only meaningful for a card with no copy in the deck; an extra
   // copy of something already played is a quantity call, not a cut.
-  const close = missed.filter(c => statusByName[c.name].included === 0).slice(0, CLOSE_COUNT)
+  const close = toEntries(spellsAvailable.filter(c => statusByName[c.name].included === 0)).slice(0, CLOSE_COUNT)
   for (const card of close) statusByName[card.name].close = true
 
   const landCount = basics.reduce((n, b) => n + b.count, 0) + nonbasic.length
@@ -282,7 +279,7 @@ export function buildDeck(pool: ReadonlyArray<CardRow>, options?: { lane: PoolCo
     spells: toEntries(chosen),
     nonbasicLands: toEntries(nonbasic),
     basics,
-    close: toEntries(close),
+    close,
     spellCount,
     landCount,
     total: spellCount + landCount,

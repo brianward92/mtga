@@ -145,16 +145,9 @@ export function recommendDraftBuilds(pool: ReadonlyArray<CardRow>): SealedRecomm
       .sort((a, b) => Math.min(choosesOneColor(b) ? 1 : 5, landSources(b).filter(c => lane.includes(c)).length) -
         Math.min(choosesOneColor(a) ? 1 : 5, landSources(a).filter(c => lane.includes(c)).length) || a.name.localeCompare(b.name))
       .slice(0, Math.min(6, TARGET_LANDS))
-    const normalized = cards.map(c => ({ ...c, colors: available.includes(c) ? lane.filter(color => c.manaCost.includes(color)).join('') : c.colors }))
-    const plan = buildDeck(normalized, { lane, spells: chosen.map(c => normalized[cards.indexOf(c)]), nonbasicLands: lands.map(c => normalized[cards.indexOf(c)]) })
-    plan.playable = available.length
+    const plan = buildDeck(cards, { lane, spells: chosen, nonbasicLands: lands, available })
     const mana = draftManaBase(chosen, lane, lands)
     plan.basics = mana.basics
-    const selectedNames = new Set(chosen.map(c => c.name))
-    const close = available.filter(c => !selectedNames.has(c.name)).slice(0, 3)
-    plan.close = close.map(c => ({ name: c.name, count: 1, manaCost: c.manaCost, grade: c.grade, percentile: c.percentile }))
-    for (const status of Object.values(plan.statusByName)) status.close = false
-    for (const card of close) plan.statusByName[card.name].close = true
     const penalty = mana.penalty
     builds.push({ plan, ...facts(chosen), score: value(chosen) - penalty })
   }
