@@ -130,8 +130,27 @@ function currentLayout(): PackLayout | null {
 // Cursor: rail interactivity + pack-cell hover
 // ---------------------------------------------------------------------------
 
+// Keep the card readable while crossing a gutter or moving onto the rail.
+// Start only one timer so continuous movement outside the grid still clears it.
+let hoverExit: number | undefined
+function cancelHoverExit(): void {
+  window.clearTimeout(hoverExit)
+  hoverExit = undefined
+}
+
 function setHoverCell(cell: number): void {
-  if (cell < 0 || cell === store.hoverCell) return
+  if (cell < 0) {
+    if (store.hoverCell >= 0 && hoverExit === undefined) {
+      hoverExit = window.setTimeout(() => {
+        hoverExit = undefined
+        store.hoverCell = -1
+        schedule()
+      }, 220)
+    }
+    return
+  }
+  cancelHoverExit()
+  if (cell === store.hoverCell || store.calibrate.active) return
   store.hoverCell = cell
   schedule()
 }
@@ -139,7 +158,7 @@ function setHoverCell(cell: number): void {
 document.addEventListener('mousemove', e => {
   const el = document.elementFromPoint(e.clientX, e.clientY)
   const blocksPackHover = railInteraction.handlePointerMove(el, e.clientX, e.clientY)
-  if (blocksPackHover || store.calibrate.active) { setHoverCell(-1); return }
+  if (blocksPackHover || store.calibrate.active) { cancelHoverExit(); return }
   const layout = currentLayout()
   if (!layout) { setHoverCell(-1); return }
   setHoverCell(hoveredCardIndex({ x: e.clientX, y: e.clientY }, layout.cards.map(s => s.card)))
@@ -160,10 +179,11 @@ function onState(raw: unknown): void {
   if (next.phase === 'complete' && store.state.phase !== 'complete') resetSheetScroll = true
   store.state = next
   if (packChanged) {
+    cancelHoverExit()
     store.hoverCell = -1
     // Main resets the detector on the same transition; clear the old pack's
     // preview synchronously so it cannot hide the new pack’s badges.
-    store.layer = EMPTY_LAYER
+    store.layer = { ...EMPTY_LAYER, titleBarHeight: store.layer.titleBarHeight }
   }
   schedule()
 }
@@ -216,7 +236,7 @@ function onCommand(raw: unknown): void {
   switch (cmd?.name) {
     case 'hover-card': {
       const cell = (cmd.data as { cell?: number })?.cell
-      if (typeof cell === 'number' && Number.isInteger(cell) && cell >= 0 && cell < store.state.cards.length) setHoverCell(cell)
+      if (typeof cell === 'number' && Number.isInteger(cell) && cell >= -1 && cell < store.state.cards.length) setHoverCell(cell)
       break
     }
     case 'toggle-sheet': {

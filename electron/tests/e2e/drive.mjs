@@ -803,6 +803,9 @@ try {
   }
   await shot(page, '03-hover-detail')
   await page.mouse.move(5, 5)
+  await page.waitForFunction((selector, src) => document.querySelector(selector)?.getAttribute('src') === src,
+    { timeout: 2000 }, SEL.hudPickImage, railBeforeHover.artSrc)
+  await page.mouse.move(rect.x, rect.y)
   await sleep(100)
 
   // The sidebar owns the whole column: body dwell must never yield it or make
@@ -813,6 +816,8 @@ try {
   }, SEL)
   await page.mouse.move(sheetBodyPoint.x, sheetBodyPoint.y)
   await sleep(400)
+  const artOnRail = await page.$eval(SEL.hudPickImage, img => img.getAttribute('src'))
+  if (artOnRail !== railWhileHovering.artSrc) failures.push('moving onto the sidebar lost inspector detail')
   await expectPage(page, S => {
     const rail = document.querySelector(S.rail)
     const hud = document.querySelector(S.hud)

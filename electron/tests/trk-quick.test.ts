@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DraftCoordinator } from '../main/draft/coordinator'
+import { loadSetBundle } from '../main/data/bundle'
 import { DraftHistory } from '../main/data/history'
 import { ModelManager } from '../main/model/manager'
 import { DraftParser } from '../main/parser/draft-parser'
@@ -42,4 +43,13 @@ it('maps the Quick Draft TRK opening pack to all 14 visible cells', async () => 
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+it('keeps Hoshi Sato on the first cell and the uncommon land on the third at P2P7', () => {
+  const set = loadSetBundle(join(__dirname, '../resources/draftfm'), 'TRK')!
+  const ids = [106688, 106851, 106627, 106589, 106641, 106877, 106816, 106882]
+  const cards = ids.map(g => set.cards.get(g)!)
+  expect(arenaDisplayOrder(cards).map(i => ids[i])).toEqual([
+    106641, 106816, 106877, 106589, 106627, 106688, 106851, 106882
+  ])
 })

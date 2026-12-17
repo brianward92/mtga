@@ -44,7 +44,7 @@ export class LayerDetector extends EventEmitter {
   private last: LayerState = EMPTY
   private lastKey = ''
   private layoutKey = ''
-  private layoutCache: ReturnType<typeof packLayout> | null = null
+  private layoutCache: (ReturnType<typeof packLayout> & { cells: Rect[] }) | null = null
   private fallbackTimer: NodeJS.Timeout | null = null
   /** Enter dwell + leave grace: Arena only pops its preview once the cursor rests. */
   private hoverIntent = new HoverPreviewIntent()
@@ -60,6 +60,7 @@ export class LayerDetector extends EventEmitter {
 
   /** New pack / new draft: the clear baseline no longer applies. */
   resetBaseline(): void {
+    this.layoutCache = null
     this.baseline = null
     this.baselineCardness = 0
     this.hoverIntent.reset()
@@ -89,11 +90,13 @@ export class LayerDetector extends EventEmitter {
     this.hoverIntent.reset()
   }
 
-  private layout(rect: ArenaRect, count: number) {
+  /** Shared by cursor hit testing and occlusion. Invalidated on calibration. */
+  layout(rect: ArenaRect, count: number) {
     const key = `${rect.width}x${rect.height}:${rect.titleBarHeight}:${count}`
     if (this.layoutKey !== key || !this.layoutCache) {
       this.layoutKey = key
-      this.layoutCache = packLayout({ width: rect.width, height: rect.height, titleBarHeight: rect.titleBarHeight }, count, this.deps.config(rect))
+      const layout = packLayout(rect, count, this.deps.config(rect))
+      this.layoutCache = { ...layout, cells: layout.cards.map(c => c.card) }
     }
     return this.layoutCache
   }
@@ -142,7 +145,7 @@ export class LayerDetector extends EventEmitter {
     if (this.sidebarHandoff()) return
     const view = { width: rect.width, height: rect.height, titleBarHeight: rect.titleBarHeight }
     const layout = this.layout(rect, count)
-    const cellRects = layout.cards.map(c => c.card)
+    const cellRects = layout.cells
     const hoveredIdx = hoveredCardIndex(this.cursorLocal(rect), cellRects)
     const previewIdx = this.hoverIntent.update(hoveredIdx, Date.now())
 
@@ -200,7 +203,7 @@ export class LayerDetector extends EventEmitter {
     // Frames are flowing: onFrame owns the hover intent.
     if (Date.now() - this.lastFrameAt < 1500) return
     const view = { width: rect.width, height: rect.height, titleBarHeight: rect.titleBarHeight }
-    const cellRects = this.layout(rect, count).cards.map(c => c.card)
+    const cellRects = this.layout(rect, count).cells
     const idx = hoveredCardIndex(this.cursorLocal(rect), cellRects)
     const previewIdx = this.hoverIntent.update(idx, Date.now())
     const preview = this.preview(previewIdx, cellRects, view, this.deps.config(rect).maxCols)

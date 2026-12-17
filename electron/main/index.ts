@@ -1,4 +1,3 @@
-import { sidebarShellFrame } from '../shared/layout'
 /**
  * MTGA Draft Assistant — main process.
  *
@@ -30,7 +29,8 @@ import { createOverlayWindow, setOverlayRect, showOverlay, hideOverlay, setOverl
 import { LayerDetector } from './overlay/layer'
 import { Calibration } from './overlay/calibration'
 import { StandAside } from './overlay/stand-aside'
-import { SidebarPointer } from './overlay/sidebar-pointer'
+import { hoveredCardIndex } from '../shared/hover'
+import { SidebarPointer, pointOnSidebar } from './overlay/sidebar-pointer'
 import { screenCaptureGranted } from './overlay/occlusion'
 import { OverlayGeometrySync } from './overlay/geometry-sync'
 import { badgesAreLive, isDraftScene, wantsOverlayContent, type OverlayActivity } from './overlay/activity-policy'
@@ -120,10 +120,8 @@ function syncSidebarPointer(local: { x: number; y: number }): void {
   const rect = poller.lastKnown
   const onStrip = !!rect && sidebarOpen() && !standAside.active && !calibration.active &&
     poller.isFound() && overlay.isVisible() &&
-    (() => {
-      const r = sidebarShellFrame(rect, sidebarSide(coordinator.current.phase, loadPrefs().deckbuildingSide, /sealed/i.test(coordinator.current.eventName ?? ''), loadPrefs().draftSidebarSide), coordinator.current.phase)
-      return local.x >= r.x && local.x < r.x + r.width && local.y >= r.y && local.y < r.y + r.height
-    })()
+    pointOnSidebar(local, rect, sidebarSide(coordinator.current.phase, loadPrefs().deckbuildingSide,
+      /sealed/i.test(coordinator.current.eventName ?? ''), loadPrefs().draftSidebarSide), coordinator.current.phase)
   const action = sidebarPointer.update(onStrip)
   if (!action) return
   if (sidebarFocusTimer) clearTimeout(sidebarFocusTimer)
@@ -143,17 +141,22 @@ function syncSidebarPointer(local: { x: number; y: number }): void {
 }
 
 /** Poll the cursor while the overlay is up, so the strip can claim it. */
-let lastHoverCell = -1
+let lastHoverCell: number | null = -1
 function pointerTick(): void {
   const rect = poller.lastKnown
-  if (!rect || E2E) return
+  if (!rect || E2E || !overlay || overlay.isDestroyed() || (!sidebarPointer.active && !overlay.isVisible())) return
   const cursor = screen.getCursorScreenPoint()
   const local = { x: cursor.x - rect.x, y: cursor.y - rect.y }
   syncSidebarPointer(local)
-  if (!isOverlayContentWanted() || !poller.arenaFrontmost || sidebarPointer.active || coordinator.current.phase !== 'active') return
-  const layout = packLayout(rect, coordinator.current.cards.length, calibration.configFor(rect))
-  const cell = layout.cards.findIndex(({ card: r }) => local.x >= r.x && local.x < r.x + r.width && local.y >= r.y && local.y < r.y + r.height)
-  if (cell >= 0 && cell !== lastHoverCell) {
+  if (sidebarPointer.active) {
+    // Resend the first cell (including -1) after leaving the reading area.
+    lastHoverCell = null
+    return
+  }
+  if (!poller.arenaFrontmost || coordinator.current.phase !== 'active' || calibration.active || !isOverlayContentWanted()) return
+  const layout = layer.layout(rect, coordinator.current.cards.length)
+  const cell = hoveredCardIndex(local, layout.cells)
+  if (cell !== lastHoverCell) {
     lastHoverCell = cell
     send('overlay:command', { name: 'hover-card', data: { cell } })
   }
@@ -394,7 +397,7 @@ function setupGeometry(): void {
   // tray, no overlay, and not even the warning — on exactly the checkout that
   // needed the warning most.
   poller.start()
-  calibration.on('change', () => pushCalibrate())
+  calibration.on('change', () => { layer.resetBaseline(); pushCalibrate() })
 }
 
 function setupIpc(): void {
