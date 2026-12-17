@@ -54,8 +54,8 @@ export class BadgeLayer {
       calibrate.active,
       layout !== null
     )
-    this.setVisible(show)
-    if (!show || !layout) { this.detachFrom(0); return }
+    this.setVisible(show && !state.cards.some(c => c.unresolved))
+    if (!this.visible || !layout) { this.detachFrom(0); return }
     this.setCovered(layer.covered)
 
     const cards = state.cards
@@ -63,7 +63,6 @@ export class BadgeLayer {
     // shifts every badge after it onto the wrong card. A grid that is silently
     // one cell out looks correct and mis-picks; draw nothing instead. The
     // sidebar keeps showing whatever is known.
-    if (cards.some(c => c.unresolved)) { this.setVisible(false); this.detachFrom(0); return }
     const chips = buildChips(cards, state.scoring)
     const order = arenaDisplayOrder(cards)
     const coveredCells = new Set(layer.cells)

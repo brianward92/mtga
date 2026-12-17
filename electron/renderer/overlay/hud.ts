@@ -18,7 +18,7 @@ import { buildWhy } from './why'
 import { renderManaCost, escapeHtml } from './shared'
 import { hudCornerForPhase, sheetShouldRender } from './visibility'
 import {
-  agreement, bestPick, detailLine, eventTitle, laneLean, packConviction,
+  agreement, bestPick, detailLine, eventTitle, laneLean, packConviction, packMessage,
   pickPosition, POOL_COLORS, poolSummary, progressDots, rankedCards, rankedRows
 } from './hud-logic'
 import type { OverlayAction, Store } from './types'
@@ -74,7 +74,7 @@ export class Hud {
   private readonly recRank: HTMLElement
   private readonly recWhy: HTMLElement
   private readonly runners: HTMLElement
-  private readonly runnerNodes: Array<{ row: HTMLElement; name: HTMLElement; grade: HTMLElement; setGrade: HTMLElement; pct: HTMLElement }> = []
+  private readonly runnerNodes: Array<{ row: HTMLElement; rank: HTMLElement; name: HTMLElement; grade: HTMLElement; setGrade: HTMLElement; pct: HTMLElement }> = []
   private readonly pool: HTMLElement
   private readonly poolSegs: Record<string, HTMLElement> = {}
   private readonly poolCounts: Record<string, HTMLElement> = {}
@@ -146,6 +146,7 @@ export class Hud {
     this.runners.querySelectorAll<HTMLElement>('.hud-runner').forEach(row => {
       this.runnerNodes.push({
         row,
+        rank: row.querySelector('.hud-runner-rank')!,
         name: row.querySelector('.hud-runner-name')!,
         grade: row.querySelector('.hud-runner-grade')!,
         setGrade: row.querySelector('.hud-runner-setgrade')!,
@@ -216,7 +217,7 @@ export class Hud {
     setText(this.model, modelDisplayName(state.model.modelId))
     this.model.title = state.model.modelId ?? ''
     this.model.classList.toggle('off', state.model.state !== 'ready')
-    const modelMsg = state.model.state !== 'ready' ? (state.model.message ?? `model ${state.model.state}`) : ''
+    const modelMsg = packMessage(state, prefs.badges)
     this.modelMsg.hidden = complete && modelMsg === ''
     this.modelMsg.classList.toggle('empty', modelMsg === '')
     this.modelMsg.title = modelMsg
@@ -259,7 +260,7 @@ export class Hud {
   }
 
   private hoveredCard(store: Store): CardRow | null {
-    if (store.hoverCell < 0) return null
+    if (store.hoverCell < 0 || store.state.cards.some(c => c.unresolved)) return null
     const order = arenaDisplayOrder(store.state.cards)
     const idx = order[store.hoverCell]
     return idx === undefined ? null : store.state.cards[idx] ?? null
@@ -274,6 +275,9 @@ export class Hud {
     this.recHovering.hidden = hovered === null
 
     if (!card) {
+      this.inspectorKey = ''
+      $(this.root, 'inspectRules').replaceChildren()
+      $(this.root, 'inspectFlip').hidden = true
       this.paintArt(null)
       this.paintGrade(null)
       setText(this.recName, 'Waiting for pack…')
@@ -287,13 +291,19 @@ export class Hud {
     }
 
     const conviction = state.scoring ? null : packConviction(state.cards)
+    const forced = state.cards.length === 1
     this.paintInspector(card)
     this.paintArt(card)
     this.paintGrade(card.grade, card.setGrade)
     setText(this.recName, card.name)
     this.paintMeta(card)
 
-    if (hovered) {
+    if (forced || (!state.scoring && !conviction)) {
+      this.paintFlames(card.percentile === null ? null : flamesFromPercentile(card.percentile * 100)?.flames ?? null)
+      setText(this.recBand, '')
+      setText(this.recRank, '')
+      setText(this.recWhy, forced ? 'Last card · no choice' : 'No comparison available')
+    } else if (hovered) {
       const rating = card.percentile !== null ? flamesFromPercentile(card.percentile * 100) : null
       this.paintFlames(rating?.flames ?? null)
       setText(this.recBand, '')
@@ -362,6 +372,7 @@ export class Hud {
       const row = rows[i]
       const blank = row.name === ''
       r.row.classList.toggle('blank', blank)
+      setText(r.rank, row.pct === null ? '' : `#${row.rank}`)
       setText(r.name, row.name)
       setText(r.grade, blank ? '' : row.grade ?? '—')
       const cls = `hud-runner-grade ${gradeClass(row.grade)}`

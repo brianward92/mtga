@@ -1,20 +1,5 @@
-/**
- * Badge chip models (pure logic — unit tested).
- *
- * One model per pack card, in the STATE's card order (the badge layer maps
- * them onto Arena's display cells). Speaks the same conviction language as
- * the HUD (conviction.ts / flames.ts — never re-derived):
- *
- *   top pick   — conviction flames + band label (LEAN/SLAM/…) + head-to-head
- *                dominance % over the runner-up (when the band shows one)
- *   the rest   — set-percentile flames + head-to-head % vs the card ranked
- *                directly above
- *   unknown    — frame only (no grade, no scores)
- *
- * While `scoring` is true the live numbers (rank, %, label) are withheld —
- * only the intrinsic grade/flames (stable across picks) remain, and the chip
- * shimmers so nobody reads a stale figure.
- */
+/** Badge and HUD percentages are pick probabilities. Flames show pool
+ * percentiles and the top label compares the two best scored candidates. */
 import type { CardRow } from '../../shared/state'
 import { gradeTier, type Grade } from '../../shared/grades'
 import { bandConviction, dominanceFromEvs } from './conviction'
@@ -38,7 +23,7 @@ export interface ChipModel {
   flames: number | null
   /** Conviction band label for the top pick (LEAN, SLAM, …), null otherwise. */
   label: string | null
-  /** Head-to-head % text ('84%'), null when not shown. */
+  /** Rounded within-pack pick probability. */
   pct: string | null
   /** 1-based rank within the pack, null before scores. */
   rank: number | null
@@ -85,7 +70,7 @@ export function formatPickProbPct(prob: number | null | undefined): string | nul
 export function buildChips(cards: ReadonlyArray<CardRow>, scoring: boolean): ChipModel[] {
   const order = rankOrder(cards)
   const positionOf = new Map(order.map((cardIndex, pos) => [cardIndex, pos]))
-  const scored = !scoring && cards.some(c => isFiniteNumber(c.ev))
+  const scored = !scoring && cards.filter(c => isFiniteNumber(c.ev)).length > 1
   const dominance = scored ? dominanceFromEvs(cards.map(c => c.ev)) : null
   const topIndex = order[0] ?? -1
   const top = topIndex >= 0 ? cards[topIndex] : null
@@ -101,7 +86,7 @@ export function buildChips(cards: ReadonlyArray<CardRow>, scoring: boolean): Chi
     const rank = scored && pos >= 0 && isFiniteNumber(card.ev) ? pos + 1 : null
 
     if (isTop) {
-      const flames = conviction ? conviction.flames : rating?.flames ?? null
+      const flames = rating?.flames ?? null
       const label = conviction ? shortBandLabel(conviction.label) : rating?.label ?? null
       return { tier: 'top', chip: true, grade, flames, label, pct: formatPickProbPct(card.prob), rank: 1, top: true, shimmer: false }
     }

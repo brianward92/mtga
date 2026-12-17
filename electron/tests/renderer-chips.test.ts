@@ -90,10 +90,16 @@ describe('buildChips', () => {
     expect(chips[4].chip).toBe(false)
   })
 
-  it('falls back to percentile flames for the top card when only one ev is known', () => {
+  it('keeps the grade but suppresses conviction when only one card has a score', () => {
     const one = scored.map((c, i) => (i === 0 ? c : { ...c, ev: null, rank: null }))
     const chips = buildChips(one, false)
-    expect(chips[0]).toMatchObject({ top: true, rank: 1, flames: 5, label: 'SLAM', pct: '60%' })
+    expect(chips[0]).toMatchObject({ top: false, rank: null, flames: 5, label: null, pct: null })
+  })
+
+  it('keeps the same pool flames on the badge as in the inspector, even for a runaway pick', () => {
+    const chips = buildChips([{ ...scored[0], percentile: .2, ev: 9 }, scored[1]], false)
+    expect(chips[0]).toMatchObject({ flames: 1, label: 'SLAM' })
+    expect(buildChips([scored[0]], false)[0]).toMatchObject({ grade: 'A', pct: null, rank: null, label: null })
   })
 
   it('emits one model per card in state order', () => {

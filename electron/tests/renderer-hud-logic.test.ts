@@ -3,9 +3,10 @@
  * pure HTML builders (renderer/overlay/sheet.ts).
  */
 import { describe, it, expect } from 'vitest'
+import { EMPTY_STATE } from '../shared/state'
 import type { CardRow, PickRecord } from '../shared/state'
 import {
-  agreement, bestPick, detailLine, eventTitle, laneLean, nextCorner, packConviction,
+  packMessage, agreement, bestPick, detailLine, eventTitle, laneLean, nextCorner, packConviction,
   pickPosition, poolSummary, progressDots, RANKED_ROWS, rankedCards, rankedRows, sheetSide, whyLine
 } from '../renderer/overlay/hud-logic'
 import { picksHtml, poolColorCountsHtml, poolDisplayRows, poolHtml } from '../renderer/overlay/sheet'
@@ -273,4 +274,15 @@ describe('sheet html', () => {
     expect(html).toContain('→ C &amp; D')
     expect(picksHtml([])).toContain('No picks yet')
   })
+})
+
+it('explains why a recognized event can have names but no badges', () => {
+  const state = { ...EMPTY_STATE, set: 'TRK', phase: 'active' as const,
+    model: { state: 'ready' as const, message: null, modelId: 'draftfm' },
+    cards: [card({ grpId: 1, ev: 1 }), card({ grpId: 2 })] }
+  expect(packMessage({ ...state, model: { ...state.model, state: 'no-set' } }, true)).toContain('No TRK scores')
+  expect(packMessage(state, false)).toContain('Badges off')
+  expect(packMessage(state, true)).toContain('1 of 2')
+  state.cards[1].unresolved = true
+  expect(packMessage(state, true)).toContain('unknown card #2')
 })

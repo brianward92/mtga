@@ -44,6 +44,25 @@ export function laneLean(summary: PoolSummary): LaneLean | null {
   return null
 }
 
+/** The event name and card names can be available without any scoring data. */
+export function packMessage(state: DraftState, badges: boolean): string {
+  const { model, cards, set } = state
+  if (model.state === 'no-set') return `No ${set} scores · update the app`
+  if (model.state === 'no-bundle') return 'Scoring data missing · reinstall the app'
+  if (model.state === 'error') return model.message || 'Scoring failed'
+  if (model.state === 'loading') return 'Loading DraftFM…'
+  if (!cards.length) return ''
+  if (!set) return 'Waiting for Arena to identify the set'
+  if (!badges) return 'Badges off · ⌘⇧B to show'
+  const unknown = cards.find(c => c.unresolved)
+  if (unknown) return `Badges hidden · unknown card #${unknown.grpId}`
+  if (state.scoring) return ''
+  const n = cards.filter(c => isFiniteNumber(c.ev)).length
+  if (!n) return 'No scores for this pack'
+  if (n < cards.length) return `Only ${n} of ${cards.length} cards scored`
+  return ''
+}
+
 /** Cards in the pack ordered by the model (state order → ranked). */
 export function rankedCards(cards: ReadonlyArray<CardRow>): CardRow[] {
   return rankOrder(cards).map(i => cards[i])
