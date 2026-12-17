@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
-import { ModelManager, assetsDigest } from '../main/model/manager'
+import { ModelManager } from '../main/model/manager'
+import { modelDigest } from '../main/model/files'
 import { readBundleIndex } from '../main/data/bundle'
 
 const ROOT = join(__dirname, '..', 'resources', 'draftfm')
@@ -34,7 +35,7 @@ describe('P1P1 curve cache', () => {
       const root = join(tmp, 'draftfm')
       const ecl = join(root, 'sets', 'ECL')
       mkdirSync(ecl, { recursive: true })
-      symlinkSync(join(ROOT, 'model'), join(root, 'model'))
+      cpSync(join(ROOT, 'model'), join(root, 'model'), { recursive: true })
       symlinkSync(join(ROOT, 'arena-cards.json'), join(root, 'arena-cards.json'))
       copyFileSync(join(ROOT, 'sets', 'index.json'), join(root, 'sets', 'index.json'))
       copyFileSync(join(ROOT, 'sets', 'ECL', 'cards.json'), join(ecl, 'cards.json'))
@@ -57,7 +58,9 @@ describe('P1P1 curve cache', () => {
       const oldCurve = curveOf(first)
       expect(oldCurve).toHaveLength(n)
       expect(oldCurve.some(v => !Number.isInteger(v))).toBe(true)
-      expect(curveFiles(cache)).toEqual([`p1p1-${tag}-ECL-PremierDraft-${assetsDigest(join(ecl, 'assets.npz'))}.json`])
+      const [oldName] = curveFiles(cache)
+      expect(curveFiles(cache)).toHaveLength(1)
+      expect(oldName).not.toBe(legacy)
 
       // The fixed bundle: same rows, 13 picks per pack.
       writeFileSync(join(ecl, 'assets.npz'), current)
@@ -65,12 +68,33 @@ describe('P1P1 curve cache', () => {
       await second.ensure('ECL', 'PremierDraft')
       const newCurve = curveOf(second)
       expect(Array.from(newCurve)).not.toEqual(Array.from(oldCurve))
-      expect(curveFiles(cache)).toEqual([`p1p1-${tag}-ECL-PremierDraft-${assetsDigest(join(ecl, 'assets.npz'))}.json`])
+      const [currentName] = curveFiles(cache)
+      expect(curveFiles(cache)).toHaveLength(1)
+      expect(currentName).not.toBe(oldName)
 
       // The same curve as one computed with no cache at all.
       const fresh = new ModelManager(join(tmp, 'empty'), root)
       await fresh.ensure('ECL', 'PremierDraft')
       expect(Array.from(curveOf(fresh))).toEqual(Array.from(newCurve))
+
+      // Re-export under the same tag. Even a correctly sized old curve
+      // must be ignored. Changing whitespace keeps the expected scores fixed.
+      writeFileSync(join(cache, currentName), JSON.stringify(Array(n).fill(0)))
+      const dir = join(root, 'model', tag)
+      const meta = join(dir, 'meta.json')
+      writeFileSync(meta, readFileSync(meta, 'utf8') + '\n')
+      const next = new ModelManager(cache, root)
+      await next.ensure('ECL', 'PremierDraft')
+      expect(curveOf(next)).toEqual(newCurve)
+      expect(curveFiles(cache)).toHaveLength(1)
+      expect(curveFiles(cache)).not.toContain(currentName)
+
+      const before = await modelDigest(dir)
+      const path = join(dir, 'scorer.onnx.data')
+      const weights = readFileSync(path)
+      weights[weights.length - 1] ^= 1
+      writeFileSync(path, weights)
+      expect(await modelDigest(dir)).not.toBe(before)
     } finally {
       rmSync(tmp, { recursive: true, force: true })
     }

@@ -1,9 +1,7 @@
 /** Compare packaged DraftFM data with this checkout before replacing the installed app. */
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
-
-const models = ['card_encoder.onnx', 'card_encoder.onnx.data', 'scorer.onnx', 'scorer.onnx.data',
-  'constants.npz', 'featurizer_manifest.json', 'meta.json']
+import { modelFiles } from '../main/model/files'
 
 export function verifyBundle(source: string, target: string): number {
   const indexFile = join('sets', 'index.json')
@@ -15,7 +13,8 @@ export function verifyBundle(source: string, target: string): number {
   if (meta.model_id !== index.model_id || meta.manifest_hash !== index.model_manifest_hash) {
     throw new Error('Model and set index disagree')
   }
-  const files = ['arena-cards.json', ...models.map(f => join(model, f))]
+  const models = new Set([source, target].flatMap(root => modelFiles(join(root, model))))
+  const files = ['arena-cards.json', ...Array.from(models, f => join(model, f))]
   for (const set of sets) {
     if (index.sets[set].manifest_hash !== meta.manifest_hash) throw new Error(`Incompatible ${set} features`)
     files.push(join('sets', set, 'cards.json'), join('sets', set, 'assets.npz'))

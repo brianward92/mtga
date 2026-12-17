@@ -3,10 +3,10 @@
  * per-set P1P1 curve for percentile grades (computed once, cached on disk),
  * and a status the UI can show. All local — no network.
  */
-import { createHash } from 'crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { DraftFM, rankScores, type CardScore } from './draftfm'
+import { curveDigest, modelDigest } from './files'
 import { indexCards } from '../data/card-index'
 import { loadArenaCards } from '../data/arena-cards'
 import { findBundleRoot, readAssetsIdentity, readBundleIndex, loadSetBundle, type BundleIndex, type SetBundle } from '../data/bundle'
@@ -47,17 +47,13 @@ interface Loaded {
   rowByGrp: ReadonlyMap<number, number>
 }
 
-/** First 16 hex digits of the sha256 of a set's assets.npz: its curve cache key. */
-export function assetsDigest(assetsPath: string): string {
-  return createHash('sha256').update(readFileSync(assetsPath)).digest('hex').slice(0, 16)
-}
-
 /** Loads and caches the one local DraftFM scorer needed by the live draft. */
 export class ModelManager {
   private root: string | null
   private index: BundleIndex | null
   private loaded: Loaded | null = null
   private loading: Promise<Loaded | null> | null = null
+  private modelHash?: Promise<string>
   private lastError: string | null = null
   /** A key whose load failed permanently; retrying it costs a full reload. */
   private failedKey: string | null = null
@@ -151,8 +147,15 @@ export class ModelManager {
       try {
         const start = performance.now()
         const old = this.loaded
+        // Read cache inputs in parallel with session initialization. A failed
+        // cache read must never block scoring or admit an unverified curve.
+        this.modelHash ??= modelDigest(this.index!.modelDir)
+        const digest = curveDigest(bundle.assetsPath, this.modelHash).catch(err => {
+          console.warn('[Model] Skipping grade cache:', err)
+          return null
+        })
         model = await DraftFM.load(this.index!.modelDir, set, format, bundle.assetsPath, bundle)
-        const baseline = await this.curveFor(model, set, format, assetsDigest(bundle.assetsPath))
+        const baseline = await this.curveFor(model, set, format, await digest)
         this.loaded = { key, model, baseline, curve: baseline.slice().sort(), inFlight: new Set(), rowByGrp: bundle.rowByGrp }
         console.log(`[Model] ${set}: ${model.modelId} ${format} ready in ${(performance.now() - start).toFixed(1)} ms`)
         this.lastError = null
@@ -182,10 +185,10 @@ export class ModelManager {
 
   /**
    * P1P1 curve: every card in the set scored at pack 1 pick 1 with an empty
-   * pool (the paper's forecast recipe). Cached per (model tag, set, format,
-   * assets digest).
+   * pool (the paper's forecast recipe). Keyed by set, format, model and assets.
    */
-  private async curveFor(model: DraftFM, set: string, format: string, digest: string): Promise<Float32Array> {
+  private async curveFor(model: DraftFM, set: string, format: string, digest: string | null): Promise<Float32Array> {
+    if (!digest) return model.setLogits([], 0, 0)
     const tag = this.index!.modelTag
     // The key holds a digest of the set's assets.npz, so any change to the
     // bundle computes a new curve. The feature manifest hash used before is
