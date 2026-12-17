@@ -8,7 +8,7 @@
 # ships instead, so the answer depends on content and nothing else.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-find main shared renderer native resources package.json -type f \
-  \( -name '*.ts' -o -name '*.js' -o -name '*.json' -o -name '*.html' -o -name '*.css' -o -name '*.swift' \) \
-  ! -path '*/node_modules/*' -print0 \
-  | sort -z | xargs -0 shasum -a 256 | shasum -a 256 | cut -d' ' -f1
+find main shared renderer native resources/draftfm package.json package-lock.json \
+  electron.vite.config.ts tsconfig.json scripts/build-native.sh build/*.png build/*.icns \
+  -type f ! -name '.DS_Store' -print0 \
+  | LC_ALL=C sort -z | xargs -0 shasum -a 256 | shasum -a 256 | cut -d' ' -f1

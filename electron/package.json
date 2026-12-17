@@ -15,7 +15,11 @@
     "e2e": "node tests/e2e/drive.mjs",
     "e2e:visual": "node tests/e2e/drive.mjs --visual",
     "bundle:sets": "cd .. && .venv/bin/python scripts/build_app_bundle.py --all",
-    "install:local": "bash scripts/install-local.sh"
+    "install:local": "bash scripts/install-local.sh",
+    "verify:installed": "tsx scripts/verify-bundle.ts",
+    "verify:package": "tsx scripts/verify-bundle.ts \"release/mac-arm64/MTGA Draft Assistant.app\"",
+    "postpackage:dir": "npm run verify:package",
+    "postpackage": "npm run verify:package"
   },
   "dependencies": {
     "chokidar": "^4.0.3",

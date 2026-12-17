@@ -112,6 +112,12 @@ choosing **Open** on first launch. For a local development install, run
 `npm run install:local -- --launch`; it typechecks, tests, builds, and copies
 the app to `/Applications`, and refuses to replace a running copy.
 
+Run `npm run verify:installed` to compare the installed model, feature files,
+Arena printing metadata and set index with the checkout. Packaging and local
+installation run this check automatically. The event label and even full card
+names can come from Arena when a scoring bundle is missing. Use
+`npm run bench:overlay` for a real TRK pack replay and local timing samples.
+
 `npm run dev` runs from source. The app lives in the menu bar (card icon):
 toggles for badges / HUD / Precise layering, grid calibration, quit.
 See [`docs/TESTING.md`](docs/TESTING.md) for automated, source E2E, and live
