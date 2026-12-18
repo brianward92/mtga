@@ -16,11 +16,12 @@
 \usepackage{graphicx}
 \usepackage[margin=1in]{geometry}
 \usepackage[margin=1.5cm]{caption}
-\usepackage{float}
 \usepackage{xcolor}
 \usepackage{url}
 \usepackage[round]{natbib}
 \usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={DraftFM: A Foundation Model for Day-Zero Drafting in
+Magic: The Gathering}, pdfauthor={Brian Ward}}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,calc}
 
@@ -69,27 +70,8 @@
 % separate cleanly when the page is printed in grayscale.
 \definecolor{fmaccent}{HTML}{2C5C7A}
 
-% Review mode keeps unfinished scientific content visible in both the source
-% and the compiled PDF. Replace \reviewdrafttrue with \reviewdraftfalse only
-% after every box has been resolved.
-\newif\ifreviewdraft
-\reviewdraftfalse
-\newcommand{\drafttodo}[1]{%
-  \ifreviewdraft
-  \par\medskip
-  \noindent\fcolorbox{red!65!black}{yellow!12}{%
-    \parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{%
-      \textbf{\color{red!65!black}DRAFT TODO.} #1}}
-  \par\medskip
-  \fi}
-\newcommand{\draftstatus}[1]{%
-  \ifreviewdraft
-  \par\medskip
-  \noindent\fcolorbox{black!55}{black!4}{%
-    \parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{%
-      \textbf{REVIEW BUILD.} #1}}
-  \par\medskip
-  \fi}
+% Numbers and tables generated from the result files.
+\input{data/v2/numbers.tex}
 
 \begin{document}
 
@@ -99,30 +81,28 @@ in \emph{Magic: The Gathering}}
 \addlinespace
   {\small Independent Researcher}\\
   {\small\texttt{brian.ward.92@gmail.com}}}
-\date{August 10, 2026}
+\date{December 2026\thanks{First version: August 10, 2026.}}
 \maketitle
 
 \begin{abstract}
-Drafting a new \emph{Magic: The Gathering} expansion begins before any pick
-from it has been observed: the complete card list is public, but the draft
-logs that supervised pick models train on do not yet exist. We study this
-day-zero regime directly. DraftFM is a discrete-choice policy that scores
-exactly the cards available in the current pack, conditioned on the drafted
-pool and the state of the draft. Every card enters as a frozen
-775-dimensional function of its public card record, structured features and
-a fixed text embedding, with no card identities, set identities, or usage
-statistics anywhere in the model, so an unseen card is scored by the same
-machinery as a familiar one. A 1.6-million-parameter network fitted on 149
-million human picks from 29 expansions predicts held-out picks in three
-expansions withheld in their entirety, reaching 50.8\%, 60.4\%, and 56.7\%
-top-1 agreement, where uniform chance at the opening pick is about 7\%.
-Refitted on all 32 observed expansions, the same architecture produced a
-card ranking for the then-unreleased set \emph{The Hobbit}, sealed with its
-complete cryptographic provenance and published roughly 36 hours before the
-set became draftable on MTG Arena. The sealed ranking agrees with six
-independent expert reviewers roughly as much as those reviewers agree with
-one another. Evaluation against realized outcomes is committed to a
-follow-on note, whatever it shows.
+We study pick prediction in \emph{Magic: The Gathering} drafts for an
+expansion on the day it is released, when its card list is public and nobody
+has drafted it yet. We build DraftFM, a discrete-choice model that reads each
+card only through a fixed vector of 775 numbers computed from its printed
+record, so it scores a new card the same way it scores a familiar one. In
+particular, we find that a network with 1.6 million parameters, trained on
+149 million human picks from 29 expansions, predicts 50.8\%, 60.4\% and
+56.7\% of the picks in three expansions withheld in full, against 22\% to
+23\% for a uniform guess. On the first of them, the one with published
+comparisons, a model that also reads card images and the expansion's own usage
+statistics predicts 55.4\%, and one that reads card images but no statistics
+predicts 45.7\%. We also published the model's first-pick ranking
+of \emph{The Hobbit} before the expansion could be drafted on MTG Arena. Once
+the drafts were public, the ranking had named the card taken in 50.6\% of
+opening packs, ahead of five expert set reviews. Among experienced drafters,
+one review led it by 7 points. Frozen since August 2026, the model has
+predicted 57.3\%, 53.2\% and 55.9\% of the picks in the three expansions
+released after it.
 \end{abstract}
 
 \medskip
@@ -138,654 +118,666 @@ behavioral prediction, out-of-sample generalization
 \section{Introduction}
 \label{sec:introduction}
 
-Drafting in Magic: The Gathering is a sequential game of imperfect information.
-Eight players open packs of cards and pass them around the table, each privately
-assembling a deck one pick at a time. Every few months a new set of several
-hundred cards is released, and drafters must learn it from scratch. For a
-data-driven assistant this creates a day-one problem: supervised pick models
-train on public draft logs, and those logs appear on a delay of roughly two weeks
-after a set's release \citep{brooks2024statistical}. The players who most want
-help with a new set are the ones no trained model can yet serve.
+Drafting in Magic: The Gathering is a game of sequential choices under
+imperfect information. Eight players open packs of cards and pass them around
+a table, and each player builds a deck one pick at a time. A new expansion, or
+set, of several hundred cards appears every few months, and drafters must learn
+each one from scratch. A model that predicts human picks could help them.
+However, pick models are trained on the draft logs of the set they score. For
+example, statistical-drafting publishes a model for a new set no earlier than
+two weeks after the set reaches MTG Arena \citep{brooks2024statistical}. Thus
+the drafters who most want help with a new set are the ones that no trained
+model can serve.
 
-On release day, the state of the art is human judgment. Draftsim publishes
-hand-tuned ratings written by human experts \citep{draftsimratings}, and drafters
-consult them because nothing learned is available. The learned literature is a
-within-set literature. It begins with \citet{ward2021}, who compare drafting
-agents on Core Set 2019: a random agent takes the human's card 22\% of the time,
-a bot driven by expert-tuned ratings 44.5\%, and a neural network trained on
-human drafts 48.7\%. Its successors define the deployed state of the art. The
-statistical-drafting models of \citet{brooks2024statistical}, multilayer
-perceptrons trained per set, reach roughly 70\% pick agreement, and the puder
-transformer of \citet{czerner2025puder} reports 71\%. All of these models encode
-cards as vocabulary indices. Each learns from picks made in the one set it
-serves, so none can score an unseen set, and none can exist until the two-week
-data lag has passed.
+In this paper we ask how well one model can predict picks in a set it has
+never seen. The answer depends on what the model may read. We allow
+it only what is public before release, which is the printed record of each
+card. To our model, DraftFM, a card is a fixed vector of 775 numbers:
+structured features parsed from its Scryfall record and a sentence embedding
+of its rules text. The model has no parameter tied to a particular card or
+set. That means it scores a card printed tomorrow the same way it scores a
+card it has seen a thousand times, from what the card says and from the cards
+the drafter already holds.
 
-Large language models look like a way around the lag, because they can read a new
-card's rules text the day it is published. \citet{bertram2025} tests this
-directly. Zero-shot GPT-4o agrees with human picks 43\% of the time on Kamigawa:
-Neon Dynasty, below the expert-tuned ratings above, and supplying each card's
-full rules text in the prompt lowers its accuracy further. Open 7 to 8B models fail
-to pick legal cards at all until they are tuned on a million picks from the
-target set, after which they still trail small supervised multilayer perceptrons
-at far higher inference cost. Even the 43\% figure carries a caveat: the set was
-released years before the model's training cutoff, so post-release discussion of
-its strategy cannot be ruled out of the pretraining corpus, a leak a frozen
-feature-only encoder cannot have. The design lesson we take is to use a frozen
-text embedding as a feature, not a language model as the policy.
+We train one model on 149 million human picks from 29 sets in the public
+17Lands data and test it on three sets withheld in full: The Brothers' War
+(BRO), Magic: Foundations (FDN) and Marvel Super Heroes (MSH). It predicts
+50.8\%, 60.4\% and 56.7\% of their picks, against 22\% to 23\% for a uniform
+guess over the cards in the pack. On held-out drafts of the 29 sets it trained
+on, the same model predicts 68.6\%, which is 8 to 18 points more. Thus
+held-out drafts of familiar sets overstate how the model will do on a new one.
 
-This paper goes further to ask how far pure transfer can go, and it isolates the day-zero
-question by construction. DraftFM is a single pick model trained across public
-17Lands draft data. To DraftFM, a card is nothing but a frozen vector of public
-information: structured features parsed from its Scryfall record, plus a sentence
-embedding of its rules text. The model has no set-identity parameters and no
-per-card weights. Whatever it knows about a set it must infer from the cards in
-the pack and the drafter's accumulating pool, and that inference transfers to a
-set released tomorrow, which a memorized card vocabulary cannot.
+The closest prior work is \citet{bertram2024a}, who pose the same problem and
+also withhold BRO. Their best model predicts 55.4\% of BRO picks, 4.6 points
+more than ours. However, it also reads card images and sixteen usage
+statistics of the BRO cards, such as pick rates and win rates, and these exist
+only after the set has been played. Their journal version drops the
+statistics, and its model predicts 45.7\% of BRO picks, 5.2 points fewer than
+ours \citep{bertram2026}.
+Section~\ref{sec:related} puts these numbers and ours in one table, with what
+each model was allowed to see.
 
-The nearest prior work is \citet{bertram2024a}, who established the problem of
-drafting a set the model never trained on and showed that multi-set pretraining,
-not the representation alone, is what buys transfer. Pretrained on thirteen sets
-and evaluated on held-out The Brothers' War, their best representation reaches
-55.4\% pick agreement. That representation includes a block of post-release
-usage statistics computed from human play, so 55.4\% is an anchor for
-generalizing across cards rather than for day-one deployment. Their
-day-one-feasible representation, features only, reaches 33.6\% to 35.6\% on unseen
-sets under single-set training, and no multi-set, features-only number was
-published. Filling that gap is this paper's first contribution. We provide
-a feature-only policy trained on 29 expansions and evaluated zero-shot on three
-held-out and pre-selected expansions. Our feature set includes no usage statistics
-from the target set, providing a day-zero draft advisor. To compare to existing
-literature, we chose The Brothers' War as in \citet{bertram2024a}, as well as
-the recent Marvel Super Heroes set, and Magic: Foundations, which was released
-roughly at the midpoint of BRO and MSH's release dates and carries some of the
-core themes and mechanics of MTG.
+Of course, we used the withheld sets to make two choices about the model, so
+they are not fully clean tests. We therefore also made a forecast that
+could not have been fitted after the fact. We refit the model on all 32 sets,
+ranked every card of The Hobbit (HOB) as a first pick and published the
+ranking about 36 hours before the set could be drafted on MTG Arena. Six
+expert set reviews appeared in the same days, and five of them grade the full
+set. Before play, the ranking correlated with those five less than they did
+with one another: its rank correlations with them run from 0.40 to 0.63,
+against 0.64 to 0.78 between two of them. Once the drafts were published, it
+had named the card taken in 50.6\% of opening packs, ahead of all five. Among
+experienced drafters, one review led it by 7.0 points, and two were level with
+it.
 
-The second contribution is a forecast that could not be fitted after the fact. We
-sealed and publicly published a complete pack-1-pick-1 ranking of a new set
-before it was playable on MTG Arena, with the digests of its inputs, its model,
-and its outputs, and we commit in advance to the evaluation that will score it
-once the draft logs appear. The third is a comparison against the only forecasts
-that exist at that moment: the pre-release set reviews published by Limited
-content creators, placed on a common ladder and compared to each other and to the
-model on the same footing.
+The model was frozen on August 9, 2026, and three sets have been released
+since: HOB, Reality Fracture (FRA) and Star Trek (TRK). It has predicted
+57.3\%, 53.2\% and 55.9\% of their picks, inside the range of the withheld
+sets.
 
-These numbers should not be read across regimes. A within-set model with access
-to its target set's own picks is solving an easier problem than a model that has
-never seen the set, and the gap between the two is the subject of this paper
-rather than a defect in either. Our own in-distribution validation agreement is
-68.6\%, squarely inside the 66--71\% band the within-set literature reports, and
-that figure is not comparable to our zero-shot results. The 55.4\% zero-shot
-figure above is likewise not a target we are trying to beat, because it uses
-human-usage statistics that do not exist on day zero. The development numbers we
-report on three whole expansions answer a different question: what a policy can
-do on a set for which nothing has yet been observed beyond its contents?
+Finally, we retrain the model with parts removed. Without the pool of cards
+the drafter already holds, agreement falls by \AblNoPoolTopOneDrop{} points,
+and without the text embedding by \AblNoTextTopOneDrop{}. The two inputs that
+describe the drafter, a win rate and a count of games played, matter little.
+Another drafter's values lower agreement by 0.09 to 0.13 points, and a model
+retrained without them differs from the full model by less than a new seed
+does.
 
-The rest of the paper is organized as follows.
-Section~\ref{sec:data-modeling} describes the two data sources, the card
-representation, and the model. Section~\ref{sec:development-evaluation} gives the
-evaluation design, compares three model widths on three whole held-out
-expansions, and analyzes how predictive behavior varies across the draft.
-Section~\ref{sec:hob-forecast} reports the sealed pre-release forecast, its
-publication record, and the comparison with content creators.
-Section~\ref{sec:conclusion} concludes. Appendices cover the public artifact and
-the complete development results.
+The rest of the paper is organized as follows. Section~\ref{sec:related}
+reviews prior work. Section~\ref{sec:task-data} states the task and describes
+the data. Section~\ref{sec:model} presents the model.
+Section~\ref{sec:evaluation} evaluates it on the withheld sets, tests the
+skill inputs and retrains it with parts removed. Section~\ref{sec:hob-forecast} reports the Hobbit forecast, its
+comparison with the set reviews and its outcome. Section~\ref{sec:conclusion}
+concludes.
 
-\section{Data and Modeling Setup}
-\label{sec:data-modeling}
+\section{Related Work}
+\label{sec:related}
 
-\subsection{Data Sources}
-\label{sec:data-sources}
-
-DraftFM uses two public data sources. 17Lands supplies observed human choices
-and the state of the draft in which each choice was made. Scryfall supplies the
-printed characteristics of the cards. Table~\ref{tab:data-source-roles} gives
-this division of labor.
+All the pick models below report top-1 agreement: the share of picks in which
+the model's highest-scored card is the card the drafter took. We call it
+agreement from here on. A uniform guess over the cards in the pack agrees with
+22\% to 23\% of picks. The published numbers differ in three things: (1) the
+data a model trains on, (2) whether the test cards appeared in training and
+(3) what the model may read about a card. Table~\ref{tab:prior-work} groups
+them by these three facts.
 
 \begin{table}[tb]
 \centering
-\caption{The two data sources used by DraftFM.}
-\label{tab:data-source-roles}
-\begin{tabular}{L{0.15\textwidth}L{0.20\textwidth}L{0.55\textwidth}}
+\caption{Top-1 agreement (\%) of published pick models, grouped by what was
+seen in training. ``Usage stats'' marks a model that reads statistics computed
+from play of the test set itself.}
+\label{tab:prior-work}
+{\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{L{0.28\textwidth}L{0.24\textwidth}L{0.23\textwidth}%
+>{\centering\arraybackslash}p{0.06\textwidth}%
+>{\raggedleft\arraybackslash}p{0.06\textwidth}}
 \toprule
-Source & Unit & Information used \\
+Model & Training data & Test data & Usage stats & Top-1 \\
 \midrule
-17Lands & One observed draft pick & The cards offered in the pack, the cards
-already drafted, the selected card, the pick's location in the draft, and
-available drafter and event information \\
-\addlinespace
-Scryfall & One card printing & Card identity, mana cost and value, colors,
-rarity, type line, rules text, numerical characteristics, layout and card-face
-structure, and set metadata \\
+\multicolumn{5}{l}{\emph{(A) Whole set unseen in training}} \\
+\citet{bertram2024a}, features & NEO, 5.1M picks & Unseen sets$^{a}$ & No & 33.57 \\
+\quad features and image & NEO, 5.1M picks & Unseen sets$^{a}$ & No & 35.59 \\
+\quad features, image, statistics$^{b}$ & NEO, 5.1M picks & Unseen sets$^{a}$ & Yes & 42.87 \\
+\quad features, image, statistics$^{b}$ & 13 sets, 75.1M picks$^{c}$ & BRO test split & Yes & 55.44 \\
+\citet{bertram2026}, features and image & 18 sets, 91.3M picks$^{j}$ & BRO test split & No & 45.66 \\
+DraftFM$^{d}$ & 29 sets, 149.5M picks & BRO, all 4.62M picks & No & 50.83 \\
+DraftFM$^{d}$ & 29 sets, 149.5M picks & FDN, all 6.35M picks & No & 60.37 \\
+DraftFM$^{d}$ & 29 sets, 149.5M picks & MSH, all 1.61M picks & No & 56.67 \\
+DraftFM, refit$^{e}$ & 32 sets, 161.4M picks & HOB, 1.83M picks & No & 57.34 \\
+DraftFM, refit$^{e}$ & 32 sets, 161.4M picks & FRA, 3.43M picks & No & 53.22 \\
+DraftFM, refit$^{e}$ & 32 sets, 161.4M picks & TRK, 1.53M picks & No & 55.93 \\
+\midrule
+\multicolumn{5}{l}{\emph{(B) Test cards seen in training, 17Lands data}} \\
+\citet{bertram2024a}, features & NEO, 5.1M picks & NEO test split & No & 67.76 \\
+\quad features, image, statistics$^{b}$ & 13 sets, 75.1M picks$^{c}$ & NEO test split & Yes & 67.20 \\
+\citet{bertram2024b} & NEO, 80\% of 5.7M samples & NEO test split & No & 68.80 \\
+\citet{bertram2025}, Llama-3-8B & 1M NEO picks & 10,000 NEO picks & No & 66.2 \\
+statistical-drafting & One set, filtered players & 20\% of the same set's picks & No & ${\approx}70^{f}$ \\
+puder & About 2M drafts & 1,024 drafts & No & 71 \\
+DraftFM$^{d}$ & 29 sets, 149.5M picks & 5\% of drafts of the 29 sets$^{g}$ & No & 68.56 \\
+\midrule
+\multicolumn{5}{l}{\emph{(C) Draftsim simulator, Core Set 2019 (M19)$^{h}$}} \\
+\citet{ward2021}, ratings bot & None & 21,590 M19 drafts & No & 44.54 \\
+\citet{ward2021}, network & 86,359 M19 drafts & 21,590 M19 drafts & No & 48.67 \\
+\citet{bertram2021} & 86,359 M19 drafts & 21,590 M19 drafts & No & 83.78 \\
+\midrule
+\multicolumn{5}{l}{\emph{(D) Language model with no fine-tuning}} \\
+\citet{bertram2025}, GPT-4o & None & 100 NEO picks$^{i}$ & No & 43 \\
 \bottomrule
 \end{tabular}
+}
+
+\smallskip
+\parbox{\textwidth}{\footnotesize
+$^{a}$Average over all sets not used in training. The paper does not list them. Its other data sets are twelve 17Lands sets and Draftsim M19.
+$^{b}$Sixteen numbers per card from 17Lands, such as pick rate and the win
+rate of players who use the card.
+$^{c}$Twelve 17Lands sets and 29.1M picks of Draftsim M19, with BRO withheld.
+$^{d}$BRO, FDN and MSH were used to choose the model width, and BRO also to
+drop an attention layer over the set's card list (Section~\ref{sec:design}). The DraftFM
+figures count every pick, including the forced last pick of each pack. MSH
+has Premier Draft picks only.
+$^{e}$Refit on all 32 sets and frozen before The Hobbit (HOB), Reality
+Fracture (FRA) and Star Trek (TRK) were released. Premier Draft picks only.
+$^{f}$Agreement with the picks of top players.
+$^{g}$Drafts held out from training, at most 200,000 picks per check.
+$^{h}$One human drafts against seven bots. A random agent scores 22.15.
+$^{i}$GPT-4o scores 38 when the prompt gives the full card text.
+$^{j}$The training splits of their Table I without BRO.}
 \end{table}
 
-17Lands collects MTG Arena logs from players who opt in through its tracker and
-publishes anonymized bulk datasets for research and community analysis.\footnote{See
-\url{https://www.17lands.com/public_datasets} for the datasets
-published by 17Lands.} We use its \texttt{draft\_data} files. Each row records
-one card selected by a tracked drafter. It includes the chosen card, the pack
-and pick numbers, draft and event identifiers, rank, and available outcome
-fields. It also includes two groups of card-count columns. A
-\texttt{pack\_card\_<NAME>} column says how many copies of that card were in the
-current pack. A \texttt{pool\_<NAME>} column says how many copies the player had
-already drafted. Together these columns record the choice set, the pool at the
-time of the choice, and the card taken. Unless otherwise noted, 17Lands
-publishes these files under the Creative Commons Attribution 4.0 International
-license. We attribute them as ``Data from 17Lands.com (CC BY 4.0).''
+\textbf{Models that know the set.} \citet{ward2021} set the first benchmark on
+Draftsim, a website where one human drafts against seven bots. Within one set,
+Core Set 2019 (M19), a bot driven by expert ratings agrees with 44.5\% of the
+human picks and a network trained on the drafts with 48.7\%. On the same data,
+the Siamese network of \citet{bertram2021}, which learns that the card taken
+fits the pool better than the cards left behind, reaches 83.8\%. On the public
+17Lands logs of human drafts on MTG Arena, within-set figures run from 63\% to
+71\%. The thirteen-set model of \citet{bertram2024a} scores 63\% to 67\% on
+the test splits of its twelve 17Lands training sets, and three other models
+report 69\% to 71\% \citep{bertram2024b,brooks2024statistical,czerner2025puder}.
+The Draftsim networks, statistical-drafting and puder give each card its own
+input or its own learned token. Thus they cannot score a card that was absent
+from training, and a new set has to wait for its own logs.
 
-For each set and draft format, we download the gzip-compressed CSV published in
-the 17Lands public Amazon S3 bucket. Files are fetched once, following the
-17Lands usage guidelines for bulk downloads, and kept together with their source
-metadata and a content hash, which lets us identify the exact input used in an
-experiment. The acquisition step records source metadata and a
-content hash for every downloaded file, and a later step freezes those hashes
-into a manifest that subsequent stages verify against.
+\textbf{Models for unseen sets.} \citet{bertram2024a} pose the problem of
+scoring cards that were not in training. They describe a card in three ways:
+(1) structured features and a sentence embedding of its text, (2) a latent
+vector of its image and (3) sixteen usage statistics from 17Lands. The
+statistics include the card's pick rate and the win rate of players who use
+it, so they exist only after a set has been played. Trained on Kamigawa: Neon Dynasty (NEO) alone,
+their model agrees with 33.6\% of the picks in unseen sets from features,
+35.6\% with the image added and 42.9\% with the statistics as well. Trained on
+thirteen sets with all three inputs, it agrees with 55.4\% of the picks in
+BRO, which is withheld in full. Their journal paper drops the statistics
+\citep{bertram2026}.
 
-Our working collection contains 60 set-format files from 32 draft sets. It
-begins with \emph{Strixhaven: School of Mages} (STX in April 2021) and extends
-through \emph{Marvel Super Heroes} (MSH in June 2026). 17Lands publishes
-Premier and Traditional Draft as separate files, so most sets contribute two.
-Four do not: AFR, MID, MSH, and VOW have no Traditional Draft file in the
-collection. The 60 files are therefore 32 Premier Draft files, one per set, and
-28 Traditional Draft files. Together they contain 169,932,378 observed
-picks. After combining formats within each expansion, the mean is 5.31 million
-picks per set, the sample standard deviation is 2.48 million, and the median is
-4.84 million. Individual sets contribute between 1.07 and 10.60 million picks.
-BRO, FDN, and MSH are withheld in their entirety as whole-set development
-environments for zero-shot model comparison. They contain 12,571,237 picks
-that are never used for fitting or within-training validation. The remaining
-29 sets contain 157,361,141 picks. A deterministic split by
-draft identifier assigns 149,483,436 of them to fitting and 7,877,705 to internal
-validation. The experimental-design section gives the complete protocol.
-HOB is not part of the observed-pick collection. At forecast time, HOB
-contributes only its public Scryfall records and the predictions sealed from
-them.
+Their networks embed the pool and each card and rank the cards by how close
+each one lies to the pool. They are trained with a triplet loss on distances
+\citep{bertram2021,bertram2024a} or with an InfoNCE loss on similarities over
+the cards in the pack \citep{bertram2024b}. Our loss, a cross-entropy over a
+softmax on the pack, is of the same kind as the InfoNCE loss, with a learned
+scorer in place of the similarity.
 
-The raw 17Lands files are wide tables, with a separate pack and pool column for
-every card in a file's vocabulary. Their metadata schema changed during the
-observation period. Early files use match-based skill-bucket names, some
-intermediate files call the rank field \texttt{user\_rank}, and modern files
-use game-based bucket names and \texttt{rank}. We map equivalent fields into
-one canonical schema, leave their recorded values unchanged, and insert typed
-nulls when an optional field did not yet exist. We then store the tables as
-compressed Parquet. This makes the same information readable in the same way
-across all 32 sets.
+\textbf{Language models.} A language model can read a new card's text on the
+day it is published. \citet{bertram2025} tests this on 100 NEO picks. GPT-4o
+with no fine-tuning agrees with 43\% of them when the prompt names the cards
+and with 38\% when it gives the full card text, which suggests that it already
+knows the cards from pretraining. Fine-tuned on one million NEO picks,
+Llama-3-8B reaches 66.2\%. We use a frozen text embedding as one card feature
+and do not use a language model to pick.
 
-We also save the ordered card vocabulary defined by the
-\texttt{pack\_card\_} columns and encode the card named in \texttt{pick} as its
-zero-based index in that vocabulary. This \texttt{pick\_index} identifies the
-card selected by the drafter. Draft position remains in \texttt{pack\_number}
-and \texttt{pick\_number}. These operations standardize storage. They neither
-construct model features nor alter the observed pack, pool, or choice.
+\textbf{Other tasks.} \citet{rigaux2026} predict the win rate of a drafted
+deck from its pick sequence. Drafting in collectible card games has also been
+learned by reinforcement learning \citep{vieira2023}, and deck building by
+evolutionary search \citep{kowalski2020}. Cardsformer grounds Hearthstone
+cards in language so that a game-playing policy can act on cards it has not
+seen \citep{xia2023}. On release day, drafters rely on human judgment:
+hand-made ratings \citep{draftsimratings} and the set reviews of Limited
+content creators. Section~\ref{sec:creators} compares our Hobbit ranking with
+six such reviews.
 
-Scryfall is a community-maintained MTG card database with a public
-API.\footnote{See \url{https://scryfall.com/docs/api/bulk-data} for Scryfall's
-bulk-data documentation.} We use its
-\texttt{all\_cards} bulk object for card identities and publicly observable card
-attributes, not for human choices or draft outcomes.
-The acquisition step queries the bulk-data endpoint,
-selects that object, follows the download URL supplied by the API, and retains
-a timestamped snapshot. The present endpoint supplies a gzip-compressed
-JSON Lines file with one JSON object per printing. The downloader also accepts
-the earlier JSON-array representation. Retaining the complete dated snapshot
-allows every run to use the same card information after Scryfall itself is
-updated. The snapshot used in this study was retrieved on August 8,
-2026 at 13:35:59 EDT and stored as
-\texttt{all\_cards\_20260808133559.json}. Its SHA-256 digest is
-\texttt{4a60c20e800c5d55d2459e8edc19355bee794873fc84d653999a145fe9ac130f}.
+Table~\ref{tab:prior-work} gives three readings. (1) On BRO, which all three
+papers withhold, the thirteen-set model of \citet{bertram2024a} agrees with
+55.4\% of picks and ours with 50.8\%, 4.6 points less. Theirs reads card
+images and usage statistics of the BRO cards, and ours reads neither. Their
+paper does not say whether its BRO test counts forced picks. If it leaves them
+out, the fair comparison is our 47.3\% on non-forced picks, 8.1 points less. (2)
+Without the statistics, their journal model, trained on eighteen sets, agrees
+with 45.7\% of BRO picks, 5.2 points less than ours, and like ours it counts
+forced picks. Trained on NEO alone, it agrees with 37.0\%. Thus more training data
+closes most of the gap, and the 5.2 points that remain mix the model with the
+training data, 18 sets against 29. (3) On held-out drafts of
+the sets it trained on, our model agrees with 68.6\% of picks, inside the
+within-set range of 63\% to 71\%. Numbers in different groups of the table
+answer different questions, and we do not rank them against each other.
 
-We keep the English-language records and write the three Parquet tables
-\path{cards.parquet}, \path{card_faces.parquet}, and \path{sets.parquet}.
-Table~\ref{tab:scryfall-fields} lists the fields used
-either to resolve a 17Lands card name to one reproducible Scryfall printing or
-to construct its semantic representation. Identity and release fields control
-that join. They do not enter the network as numerical card features. Image and
-price fields are retained for other applications but are not DraftFM inputs.
-Section~\ref{sec:card-representation} describes the transformations from these
-source fields to model features.
+\section{Task and Data}
+\label{sec:task-data}
+
+\subsection{Task}
+\label{sec:task}
+
+Consider one pick from a Premier Draft of The Hobbit on August 23, 2026. The
+drafter is at the sixth pick of the first pack and holds five cards: four
+black ones, Bilbo's Deadly Slice, Desolation Prowler, Gollum, Silent Slinker
+and Crude Bent Blade, and one red one, Smaug, the Great Calamity. The pack
+holds the nine commons of Table~\ref{tab:example}, and the drafter takes a
+second Gollum, Silent Slinker. We follow this pick through the paper. To find
+it, we listed the 16,611 HOB picks at picks 4 to 6 of the first pack, with no
+basic land in the pack, in which the drafter took the model's top card and an
+empty pool would have changed that card. We drew five of them at random and
+chose the one that is easiest to follow. The example shows how the model
+works, and Section~\ref{sec:evaluation} measures how well. The model that
+scores it was frozen before HOB was released, so none of these cards was in
+its training data.
 
 \begin{table}[tb]
 \centering
-\caption{Scryfall fields used for identity resolution and card features.}
-\label{tab:scryfall-fields}
-\begin{tabular}{L{0.18\textwidth}L{0.20\textwidth}L{0.52\textwidth}}
+\caption{The running example: the sixth pick of the first pack in a HOB
+Premier Draft. The drafter holds four black cards and one red card and takes
+Gollum, Silent Slinker. MV is the mana value. Forecast rank is the card's
+place among the 193 HOB cards in the published first-pick ranking
+(Section~\ref{sec:protocol}). The last two columns give the model's
+probability for each card with the drafter's pool and with the pool emptied.}
+\label{tab:example}
+{\small
+\begin{tabular}{lcrlrrr}
 \toprule
-Record & Field group & Fields \\
+Card & Color & MV & Type & Forecast rank & Pool & Empty pool \\
 \midrule
-Card printing & Identity resolution & Scryfall identifier, name, set code,
-digital status \\
-\addlinespace
-Card printing & Card features & Mana cost, mana value, colors, color identity \\
-\addlinespace
-Card printing & Card features & Rarity, type line, rules text, keywords, layout \\
-\addlinespace
-Card printing & Card features & Power, toughness, loyalty \\
-\addlinespace
-Card face & Card features & Face index, name, mana cost, type line, rules
-text, colors, power, toughness, loyalty \\
-\addlinespace
-Set & Printing selection & Set code, release date \\
+Gollum, Silent Slinker (taken) & B & 4 & Creature & 147 & 0.526 & 0.106 \\
+Front Porch Sentries & B & 2 & Creature & 171 & 0.244 & 0.052 \\
+Lake-town Lookout & W & 1 & Creature & 104 & 0.074 & 0.269 \\
+Magnificent End & W & 5 & Instant & 137 & 0.066 & 0.160 \\
+Uneasy Partings & U & 4 & Instant & 141 & 0.034 & 0.153 \\
+Boughside Wanderers & G & 6 & Creature & 158 & 0.024 & 0.076 \\
+Elvenking's Halls & -- & 0 & Land & 148 & 0.013 & 0.135 \\
+Smaug's Fury & R & 2 & Instant & 193 & 0.011 & 0.011 \\
+Mirkwood Meditator & U & 3 & Creature & 192 & 0.009 & 0.039 \\
+\midrule
+Uniform guess & & & & & 0.111 & 0.111 \\
 \bottomrule
 \end{tabular}
+}
 \end{table}
 
-17Lands identifies cards by name, whereas Scryfall may contain several records
-for the same card because it has been reprinted or issued with different art.
-We normalize the 17Lands name and choose the corresponding Scryfall printing,
-preferring the printing from the same expansion. Full, front-face, and
-back-face names are recognized for multi-face cards. If a name cannot be
-matched, processing stops so that the missing card can be corrected. The
-result gives every card in a 17Lands pack or pool one Scryfall description.
+In general, a pick is a choice among the cards left in the pack. The choice
+depends on the cards already taken, which we call the pool, on the pack and
+pick numbers and on the event format. It also depends on the drafter, and
+17Lands records two inputs that describe the drafter: a bucket of the game win
+rate and a bucket of the number of games played. DraftFM gives the probability
+that the drafter takes each card in the pack under these conditions. Thus it
+is a discrete-choice model. A network takes the place of the linear utility of
+a conditional logit model, and the output is a softmax over exactly the cards
+in the pack \citep{mcfadden1974}.
 
-\subsection{DraftFM}
-\label{sec:draftfm}
+We measure the model by agreement (Section~\ref{sec:related}). In the example
+above, the model agrees with the drafter if it ranks Gollum, Silent Slinker first. Of
+course, agreement measures imitation, and a pick that agrees with the drafter
+need not win games. Nonetheless, agreement is defined for every pick of every
+draft, and it is the measure that prior work reports.
 
-\subsubsection{Behavioral Prediction, Transfer, and Prior Work}
-\label{sec:behavioral-transfer}
+The task is to predict the picks of a set on day zero, when its full card list
+is public and no pick from it has been used. Thus a prediction cannot depend on
+the set's pick counts, win rates or community ratings, or on any parameter
+fitted to one of its cards. A set is unseen when none of its picks is used for
+training or validation and none of its cards adds an entry to the vocabularies
+of the card features (Section~\ref{sec:features}). An unseen set can still
+contain reprints of cards from the training sets. In MSH, 35 of the 339 card
+names in the 17Lands file also appear in the file of a training set: the five
+basic lands and 30 other cards. The drafter takes one of these cards in 6.33\%
+of MSH picks, and a basic land in 3.45\%. For BRO the count is 22 of 335 names,
+and for FDN it is 66 of 286. The model has no parameter for any card, so it
+scores a reprint from its features like any other card. Thus ``unseen''
+describes the set: most of its cards are new, and a few are not.
 
-A draft pick is a choice among the cards remaining in the pack. The choice is
-conditioned on the cards already drafted, the
-location of the pick, the event format, and the drafter's observed experience.
-DraftFM estimates the probability that a human drafter selects each available
-card under those conditions. It is therefore a flexible discrete-choice model.
-The neural network replaces the linear utility function of a conventional
-conditional logit model, while the output remains a softmax over exactly the
-cards that were available \citep{mcfadden1974}.
+Our title calls DraftFM a foundation model. \citet{bommasani2021} use the term
+for a model that is trained broadly and then reused across many downstream
+tasks. DraftFM fits that definition only in part. One model is trained on the
+picks of 29 sets and applied without refitting to sets it was not trained on.
+However, it serves one task, pick prediction, and it is small, with 1.6 million
+parameters.
 
-This target is behavioral. Agreement with a held-out pick tells us whether the
-model anticipated the action of a human drafter. It does not, by itself, show
-that the predicted card maximizes win rate or that the human pick was correct.
-DraftFM is trained on picks from players at different observed skill and
-experience levels and includes those quantities as conditioning variables. For
-deployed recommendations, we set these variables to describe a high-skill
-drafter. The resulting policy estimates choices associated with stronger
-drafters, but it remains a model of observed behavior rather than an ``optimal
-draft model.''
+The pool is what separates a pick model from a set review. At the first pick
+of the draft the pool is empty, so scoring every card of a set under one fixed
+condition gives one ranking of the set. That is how we make the Hobbit
+forecast. At later picks the score of a card changes with the pool, for
+example with its colors and its mana curve. The picks are observational
+data, so the analyses in this paper are descriptive. Changing
+the pool or the drafter inputs of a pick shows what the model has learned. It
+does not identify the effect of holding a card or of being a stronger player.
 
-\citet{ward2021} established the modern behavioral benchmark for MTG drafting.
-The task is to predict the card a human selected from the available pack and
-current pool. They collected 107,949 simulated human
-drafts of M19, trained and tested within that single expansion, and compared
-random, rarity-based, expert-tuned, Bayesian, and neural agents. Their neural
-agent achieved 48.67\% top-1 agreement, the strongest result in the comparison.
-It encoded the pool as a 265-dimensional vector of M19 card counts, scored all
-265 card identities, and only then masked the scores to the current pack. Its
-per-pick analysis also established an important measurement fact. Raw agreement
-is highest near the beginning and end of each pack and lower in the middle.
-Pack size and consensus therefore change together over a draft, so an aggregate
-accuracy alone cannot establish that an agent is using context well.
+\subsection{Data}
+\label{sec:data}
 
-DraftFM keeps their behavioral target but replaces the two fixed coordinate
-systems that prevent transfer. Those systems are the identity-indexed pool and
-identity-indexed output. Every pooled and offered card is instead represented by shared features
-and processed by the same learned functions. The output softmax therefore has
-one entry per available card, not one entry per card identity in a particular
-set. One fitted policy can evaluate cards that did not exist during training.
+DraftFM uses two public sources. 17Lands supplies the human picks, and
+Scryfall supplies the printed record of each card.
 
-\citet{bertram2021} supplied the next essential step by making
-pool context part of the learned representation. Their contextual preference
-ranking model learns that the observed pick is a better addition to the current
-pool than each rejected card. That study still used one coordinate
-per M19 card. Their later work replaces those identities with generalized
-representations assembled from structured card attributes, text, images, and
-human-usage statistics \citep{bertram2024a,bertram2024b}. They show decisively that semantic
-representations are required to score unseen cards meaningfully and that
-training across sets improves transfer. Their multi-set model, trained on 75
-million picks, reached 55.44\% top-1 agreement on the single withheld expansion
-BRO.
+17Lands collects MTG Arena logs from players who opt in through its tracker,
+and it publishes anonymized bulk files for research.\footnote{See
+\url{https://www.17lands.com/public_datasets}.} Each row of a draft file
+records one pick: the card taken, the pack and pick numbers, the drafter's
+skill buckets and two groups of count columns. One group counts the copies of
+each card in the current pack, and the other the copies already taken. Our
+collection holds 60 files from 32 sets, from Strixhaven: School of Mages (STX,
+April 2021) to MSH (June 2026), with 169,932,378 picks in all. Most sets have
+two files, one for Premier Draft and one for Traditional Draft. BRO, FDN and MSH
+are withheld in full, and their 12,571,237 picks are never used for training
+or validation. A split by draft identifier sends 149,483,436 of the other
+157,361,141 picks to training and 7,877,705 to validation.
 
-That result is the closest predecessor to DraftFM, but it does not isolate the
-day-zero multi-set question. The reported multi-set model combines card
-features and images with sixteen statistics derived from human use, including
-pick and game outcomes. Those statistics do not exist before a set is played.
-The paper tests a feature-only representation in a model trained solely on NEO,
-but does not report a feature-only model trained across multiple sets and
-evaluated zero-shot on a whole expansion. DraftFM isolates exactly that experiment.
-It trains one policy without target-set picks or performance statistics and
-evaluates it on three expansions withheld in their entirety.
+Scryfall is a community-maintained card database with a public
+API.\footnote{See \url{https://scryfall.com/docs/api/bulk-data}.} We use its
+bulk file of all card printings, retrieved on August 8, 2026, and keep the
+English records. A record gives the mana cost, colors, rarity, type line, rules
+text, keywords, layout, power, toughness and loyalty, and the same fields for
+each face of a multi-face card. We match each 17Lands card name to one
+Scryfall record, with the printing from the same set first, and processing
+stops if any name has no match. Appendix~\ref{app:data} gives the matching
+rule and the storage format.
 
-Recent systems reinforce the distinction between specialization and transfer.
-The \emph{statistical-drafting} models are refreshed from a new set's
-17Lands data, while the \texttt{puder} transformer learns tokens for a fixed
-historical card vocabulary.\footnote{See
-\url{https://github.com/danieljbrooks/statistical-drafting} and
-\url{https://nicze.de/philipp/articles/puder/}.} Both can achieve strong
-in-distribution agreement, but neither can assign a learned token to a genuinely
-unseen card on day zero. UrzaGPT instead expresses the pack and pool as language
-and fine-tunes a 7--8 billion parameter language model. It reaches 66.2\%
-agreement after training on one million NEO picks, while its author explicitly
-leaves cross-expansion generalization open \citep{bertram2025}. This
-demonstrates that
-language is a viable card interface. It does not test a learned policy on a new
-expansion. Cardsformer reaches the analogous conclusion in Hearthstone, using
-language representations so a game-playing policy can act on unseen
-cards \citep{xia2023}.
+\section{Model}
+\label{sec:model}
 
-Draft outcome models address a complementary question. \citet{rigaux2026} use
-set-contextualized card embeddings and the full pick sequence to predict the
-eventual deck's win rate, rather than the drafter's next choice. Their results show that a draft sequence
-contains information about downstream performance. DraftFM models the choices
-that create that sequence. Among the published systems above, it is the first
-to combine multi-expansion behavioral training, semantic card inputs, explicit
-pool context, and multiple whole-expansion zero-shot evaluations without
-target-set usage statistics.
+DraftFM gives each card in the pack a score and turns the scores into choice
+probabilities with a softmax over the pack. Section~\ref{sec:features}
+describes how a card becomes a vector of numbers, Section~\ref{sec:network}
+the network that scores it and Section~\ref{sec:training} the training recipe.
 
-The \emph{FM} in DraftFM stands for \emph{foundation model}. A foundation model
-is trained broadly and reused across downstream applications
-\citep{bommasani2021}. DraftFM is a foundation model for
-MTG drafting because one policy is trained across many draft environments and
-reused when the available card set changes. Its foundation role is operational. The same
-fitted model supplies P1P1 card ratings, context-dependent pick probabilities,
-and controlled analyses of how predicted behavior changes with the state of a
-draft. Target-set fitting is a separate and easier regime because it adds live
-information that is unavailable at release. We evaluate it separately rather
-than weakening the day-zero test.
+\subsection{Card Features}
+\label{sec:features}
 
-Here, \emph{day zero} means that the complete public card list is available but
-no picks from the target set are used. The prediction is therefore independent
-of the target set's live pick counts, win rates, usage statistics, community
-ratings, and fitted card-identity parameters. This is the distinction that
-permits the sealed HOB forecast.
-
-``Unseen'' describes the set, not every card in it. A held-out expansion's packs
-include some ordinary reprints, mostly staples and basic lands, that also appear
-in the fitting corpus under other sets. This confers no advantage under the
-contract above, because a reprint has no memorized identity to exploit, only the
-same frozen feature vector any novel card with identical features would receive.
-It does mean that set-level and card-level novelty are not the same claim.
-
-Context also separates DraftFM from a static set review. At P1P1 the drafted
-pool is empty, so querying all cards under the same conditions produces a
-general card ranking. At later picks the pool encoder can change a card's score
-in response to colors, repeated effects, curve requirements, and other learned
-card interactions. The accumulating pool therefore gives the model a
-progressively richer input. Later analyses test whether the model extracts
-predictive value from that information beyond the mechanical increase in raw
-agreement caused by shrinking packs.
-% TODO. Reproduce the remembered result before stating it as a finding. Check
-% top-1, mean pack size, the corresponding 1/n baseline, and chance-normalized
-% agreement by pick. Verify where the apparent monotonic improvement begins
-% (remembered as picks 3--5). Report this as a predictive curve by pick, without
-% attributing the pattern specifically to the pool encoder.
-
-Because the target is observational, the behavioral analyses in this paper are
-descriptive. For example, holding a pack fixed and varying the pool or skill
-condition can reveal an association learned by the model. It does not identify
-the causal effect of possessing a card or becoming a stronger player. We use
-held-out prediction and controlled model queries to distinguish what the model
-has learned without giving those comparisons a causal interpretation.
-
-\subsubsection{Card Representation, Neural Architecture, and Fitting}
-\label{sec:card-representation}
-
-Each 17Lands row becomes one supervised choice problem. The cards with positive
-\texttt{pack\_card\_} counts form the available alternatives. The
-\texttt{pool\_} counts describe the state before the choice. The recorded
-pick is the target. Cards are joined by name to Scryfall and then replaced by
-frozen feature vectors. Consequently, the training target comes only from
-17Lands, while the description of every candidate and pooled card comes only
-from Scryfall.
-
-Every card is represented by 775 numbers. Of these, 391 are structured features
-and 384 form a text embedding. Table~\ref{tab:card-feature-blocks} gives the
-structured blocks. The design favors ordinary card properties that have the
-same meaning across expansions. It contains no card-identity, set-identity,
-artist, price, image, or post-release performance feature.
+A card is a vector of 775 numbers: 391 structured features and a 384-number
+embedding of its text. Table~\ref{tab:card-feature-blocks} lists the
+structured blocks. They are ordinary card properties with the same meaning in
+every set. The vector holds no card identity, set identity, artist, image,
+price or statistic of play. Thus the model has to learn relations between
+printed card records and human choices that carry over from set to set.
 
 \begin{table}[tb]
 \centering
-\caption{The structured component of the DraftFM card representation.}
+\caption{The structured part of the card vector.}
 \label{tab:card-feature-blocks}
 \begin{tabular}{L{0.28\textwidth}rL{0.50\textwidth}}
 \toprule
 Feature block & Dimensions & Contents \\
 \midrule
-Mana value & 10 & Scaled value and buckets from zero through eight or more \\
-Mana cost & 10 & Colored and colorless pips, generic mana, and indicators for
-$X$, hybrid, and Phyrexian costs \\
+Mana value & 10 & Scaled value and indicators for zero through eight or more \\
+Mana cost & 10 & Colored and colorless pips, generic mana, an indicator for
+$X$, and counts of hybrid and Phyrexian symbols \\
 Color & 8 & Five colors, number of colors, colorless, and multicolored \\
 Color identity & 5 & WUBRG color-identity indicators \\
-Supertypes and types & 12 & Legendary, snow, basic, and nine card types \\
-Creature subtypes & 129 & Up to 128 reserved vocabulary slots and an unmatched count \\
+Supertypes and types & 12 & Indicators for legendary, snow, basic, and nine
+card types \\
+Subtypes & 129 & 128 indicator slots and a scaled count of unmatched
+subtypes \\
 Numerical characteristics & 9 & Scaled power, toughness, and loyalty with
 missing and variable-value indicators \\
 Rarity & 5 & Common, uncommon, rare, mythic, and other \\
-Keyword abilities & 167 & Up to 166 reserved vocabulary slots and an unmatched count \\
+Keyword abilities & 167 & 166 indicator slots and a scaled count of unmatched
+keywords \\
 Layout & 10 & Layout class and double-faced-card indicators \\
-Rules-text shape & 26 & Text length, line count, and fixed indicators for common
-functional patterns \\
+Rules-text shape & 26 & Text length, line count, and fixed indicators for
+common functional patterns \\
 \midrule
 Total & 391 & \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Two data-dependent vocabularies occur in this representation. The architecture
-reserves 128 subtype slots and 166 keyword slots, but a fitted manifest may
-populate fewer than the reserved number. The populated entries are selected
-from training-set cards and then frozen. Any unfilled reserved columns remain
-zero. In the final all-data manifest described in
-Section~\ref{sec:final-refit-protocol}, the subtype vocabulary is populated to
-capacity, filling 128 of its 128 reserved slots, while the keyword vocabulary
-populates 145 of its 166 reserved slots and leaves the remaining 21 keyword
-columns permanently zero. The reserved counts in
-Table~\ref{tab:card-feature-blocks} are therefore the fixed width of the
-representation, not a count of distinct subtypes or keywords the model has seen.
-Unrecognized subtypes and keywords in a held-out set contribute to
-unmatched counts rather than creating new fitted columns. Numeric values are
-scaled and clipped, and an unavailable or unparseable characteristic receives
-an explicit missing indicator rather than silently becoming a meaningful zero.
-For multi-face cards, the numerical blocks describe the front face and explicit
-features record the presence and broad type of the back face.
+Types and keywords take 308 of the 391 structured columns. An indicator is 1
+when the card has the property and 0 otherwise. The subtype and keyword
+vocabularies are chosen from the cards of the training sets and then frozen:
+128 subtype slots and up to 166 keyword slots. A subtype or keyword of a new
+set that has no slot adds to an unmatched count instead. The other numeric
+values are scaled to $[0,1]$, and a value that is absent or cannot be parsed
+sets a missing indicator, so it never reads as zero. For a card with two faces
+the numeric blocks describe the front face, and the layout block records the
+back face.
 
-The remaining 384 values are an $L_2$-normalized embedding of the card's type
-line and rules text from the frozen \texttt{BAAI/bge-small-en-v1.5} sentence
-encoder, which is described by \citet{xiao2023}. A card's own name is replaced before
-embedding so that a known proper noun cannot act as a hidden card identifier.
-Reminder text is retained because it may be the only definition available for
-a new mechanic, and the back face is appended when one exists. The sentence
-encoder is not fitted on draft picks. Its output is computed once per card and
-then held fixed during DraftFM training.
+The other 384 numbers are the embedding of the card's type line and rules text
+by the frozen sentence encoder \texttt{bge-small-en-v1.5} \citep{xiao2023},
+scaled to unit length. The card's own name is replaced by a placeholder before
+embedding, so that a known name cannot act as a hidden card identifier.
+Reminder text is kept, because for a new mechanic it may be the only
+definition there is. The encoder was never trained on draft picks, and we
+compute its output once per card.
 
-These exclusions define the transfer experiment as much as the included
-features do. A per-card parameter can memorize that a particular rare is
-strong. A target-set pick-rate feature can summarize thousands of people
-discovering the same fact. DraftFM receives neither. It must learn reusable
-relationships between observable card descriptions and human choices. New-set
-prediction is possible because a Scryfall record produces the same 775 inputs
-whether or not that card appeared in the training corpus.
+Let us continue with the example. Gollum, Silent Slinker is a legendary
+creature, a Halfling Horror, with mana value 4, one black pip, power 4,
+toughness 3 and the keyword menace. It also has an adventure half, a sorcery
+called Meager Meal. Its structured features have 20 nonzero values out of
+391. Both subtypes and the keyword have slots, so the unmatched counts are
+zero. The menace reminder text says that the creature ``can't be blocked
+except by two or more creatures,'' so the rules-text indicator for that
+pattern is also on. The structured blocks describe the creature half, and the
+text embedding covers both halves. By that embedding, the five nearest cards
+in the training sets are all legendary Halflings, with cosine similarities of
+0.85 to 0.88. One of them is Gollum, Patient Plotter from The Lord of the
+Rings: Tales of Middle-earth. The name is masked, so the match comes from the
+type line and the text.
 
-Let $A$ denote the cards actually available in the current pack and let
-$K=|A|$. The candidate input is a matrix $X_A\in\mathbb{R}^{K\times775}$, not
-one flattened vector with a fixed number of columns. A 14-card P1P1 pack
-therefore contains $14\times775=10{,}850$ scalar values arranged as 14
-instances of the same 775-feature representation. After one card is removed,
-a 13-card P1P2 pack contains $13\times775=10{,}075$ such values. There is no
-requirement that every choice supply at least 10,850 values.
+\subsection{Network}
+\label{sec:network}
 
-The same card encoder $f_{\mathrm{card}}$ is applied row by row, with shared
-weights for every card and every pack position. It maps each raw vector through
-a $775$--$512$--$d$ multilayer perceptron to a learned representation
-$e_i\in\mathbb{R}^d$. Thus the encoded pack has shape $K\times d$. This is a
-supervised representation learned for pick prediction, not an autoencoder.
-The network is never asked to reconstruct the 775 inputs. In the implementation
-the complete card list for a set is encoded once per homogeneous training
-batch, after which the pack simply indexes the appropriate rows of that shared
-table.
-
-Rectangular tensors are used only to batch packs efficiently. Each row has 16
-storage positions, enough for the largest supported pack, and positions beyond
-the $K$ real candidates carry a \texttt{PAD} marker. A padded position is not a
-null card and does not contribute a learned feature vector. Its output score is
-masked to $-\infty$ before normalization and its choice probability is exactly
-zero. The padding pattern is not passed to the card encoder or candidate scorer
-as a predictive feature. Pack and pick number enter separately through the
-context pathway described below.
-
-The network separately summarizes the accumulated pool $P$ and combines that
-summary with the state of the draft. For a real candidate $i\in A$, the
-computation can be written as
+Let $A$ be the set of cards in the current pack, $K:=|A|$ its size and $P$
+the pool. For a card $i\in A$ with feature vector $x_i$, the network computes
 \begin{align}
 e_i &= f_{\mathrm{card}}(x_i), \\
 p &= f_{\mathrm{pool}}\left(\{(e_j,q_j):j\in P\}\right), \\
-h &= f_{\mathrm{context}}(\text{position},\text{format},\text{skill},
+h &= f_{\mathrm{context}}(\text{skill},\text{format},\text{position},
 \text{shape}), \\
-u_i &= f_{\mathrm{score}}([e_i;p;e_i\odot p;h]), \\
+u_i &= f_{\mathrm{score}}([e_i;p;e_i\odot p;h]), \label{eq:scorer} \\
 \Pr(Y=i\mid A,P,h) &= \frac{\exp(u_i)}{\sum_{k\in A}\exp(u_k)}.
 \end{align}
+Here $e_i\in\mathbb{R}^d$ is the card vector and $d$ the card width, $q_j$ is
+the number of copies of pool card $j$, $p\in\mathbb{R}^d$ is the pool vector,
+$h\in\mathbb{R}^{64}$ is the context vector, $\odot$ is the elementwise
+product, $[\,\cdot\,;\,\cdot\,]$ stacks vectors into one, $u_i$ is the score
+of card $i$ and $Y$ is the card taken. Figure~\ref{fig:draftfm-architecture}
+draws the same computation, and Table~\ref{tab:param-counts} gives the size of
+each part.
 
 \begin{figure}[tb]
 \centering
 \begin{tikzpicture}[
   x=1cm, y=1cm,
   font=\footnotesize,
-  % Shape annotations sit beneath the node they describe, subordinate to it.
+  % Shape annotations sit beneath the node they describe.
   note/.style={font=\scriptsize, text=black!58, align=center,
     inner sep=0pt, node distance=1.5mm},
+  % Width labels on arrows: values per card.
+  width/.style={font=\scriptsize, text=black!80, inner sep=1.2pt},
   boxbase/.style={draw, rounded corners=1.8pt, align=center,
-    inner xsep=2.5mm, inner ysep=1.6mm, minimum height=11.5mm,
+    inner xsep=2mm, inner ysep=1.6mm, minimum height=11.5mm,
     line width=0.5pt},
   % Observed inputs: neutral gray. Learned modules: the one accent hue.
-  % Derived tensors: unfilled. The three fills stay distinct in grayscale.
-  datum/.style={boxbase, fill=black!7, draw=black!48, text width=30mm},
+  % Computed vectors: unfilled. The three fills stay distinct in grayscale.
+  datum/.style={boxbase, fill=black!7, draw=black!48, text width=24mm},
   learned/.style={boxbase, fill=fmaccent!20, draw=fmaccent!80!black,
-    line width=0.7pt, text width=32mm},
-  tensor/.style={boxbase, fill=white, draw=fmaccent!55, text width=26mm},
+    line width=0.7pt, text width=24mm},
+  tensor/.style={boxbase, fill=white, draw=fmaccent!55, text width=19mm},
   flow/.style={-{Latex[length=1.9mm,width=1.7mm]}, line width=0.55pt,
-    draw=black!68}
+    draw=black!68},
+  junction/.style={circle, fill=black!68, inner sep=0pt, minimum size=2.4pt}
 ]
-% Three lanes on a fixed grid: inputs, learned modules, derived tensors.
-\node[datum]   (candidate)      at (1.75, 0)      {Pack features};
-\node[learned] (cardencoder)    at (6.20, 0)      {Row-wise\\shared encoder};
-\node[tensor]  (embedding)      at (10.40, 0)     {Encoded pack};
+% Three lanes: inputs, learned modules, computed vectors.
+\node[datum]   (candidate)      at (1.40, 0)     {Pack card\\features};
+\node[learned] (cardencoder)    at (5.60, 0)     {Card encoder,\\one row per card};
+\node[tensor]  (embedding)      at (9.55, 0)     {Card vectors};
 
-\node[datum]   (pool)           at (1.75,-2.40)   {Pool card features\\and copy counts};
-\node[learned] (pooler)         at (6.20,-2.40)   {Same card encoder\\four queries};
-\node[tensor]  (poolsummary)    at (10.40,-2.40)  {Pool summary};
+\node[datum]   (pool)           at (1.40,-2.40)  {Pool card features\\and copy counts};
+\node[learned] (pooler)         at (5.60,-2.40)  {Same encoder,\\four queries};
+\node[tensor]  (poolsummary)    at (9.55,-2.40)  {Pool vector};
 
-\node[datum]   (conditions)     at (1.75,-4.80)   {Position, format, skill,\\experience, and shape};
-\node[learned] (context)        at (6.20,-4.80)   {Context network};
-\node[tensor]  (contextsummary) at (10.40,-4.80)  {Context vector};
+\node[datum]   (conditions)     at (1.40,-4.80)  {Skill, format,\\position, shape};
+\node[learned] (context)        at (5.60,-4.80)  {Context network};
+\node[tensor]  (contextsummary) at (9.55,-4.80)  {Context vector};
 
-% The three lanes converge on the scorer, whose output is normalized over the
-% pack.
-\node[learned, text width=32mm, minimum height=18mm]
-  (scorer)  at (15.15,-2.40) {Shared scorer,\\applied $K$ times};
-\node[learned, text width=32mm, minimum height=10mm]
-  (softmax) at (15.15,-5.85) {Masked softmax};
+% The elementwise product is its own computed vector.
+\node[circle, draw=fmaccent!55, fill=white, line width=0.5pt,
+  minimum size=6.5mm, inner sep=0pt] (product) at (12.00,-1.20) {$\odot$};
+\node[note, anchor=east] at ([xshift=-1.2mm]product.west) {$e_i\odot p$};
 
-\node[note, below=of candidate.south]      {$X_A\in\mathbb{R}^{K\times775}$\\$1\leq K\leq16$};
+% The scorer spans all four inputs, so every arrow into it is horizontal.
+\node[learned, text width=22mm, minimum height=59mm] (scorer) at (14.90,-2.40)
+  {Shared scorer,\\applied $K$ times\\[5mm]
+   {\scriptsize\color{black!70}$3d{+}64\rightarrow512$\\$\rightarrow256\rightarrow1$}};
+\node[learned, text width=22mm, minimum height=10mm]
+  (softmax) at (14.90,-6.75) {Masked softmax};
+
+\node[note, below=of candidate.south]      {$X_A\in\mathbb{R}^{K\times775}$, $1\leq K\leq16$};
 \node[note, below=of cardencoder.south]    {$775\rightarrow512\rightarrow d$};
-\node[note, below=of embedding.south]      {$E_A\in\mathbb{R}^{K\times d}$};
+\node[note, below=of embedding.south]      {$e_i\in\mathbb{R}^{d}$, $i\in A$};
 \node[note, below=of pool.south]           {$|P|\leq46$};
 \node[note, below=of pooler.south]         {$|P|\!\times\!d\rightarrow4\!\times\!d\rightarrow d$};
 \node[note, below=of poolsummary.south]    {$p\in\mathbb{R}^d$};
-\node[note, below=of conditions.south]     {$43$ inputs};
+\node[note, below=of conditions.south]     {skill 24, format 8,\\position 7, shape 4};
 \node[note, below=of context.south]        {$43\rightarrow128\rightarrow64$};
 \node[note, below=of contextsummary.south] {$h\in\mathbb{R}^{64}$};
-\node[note, below=of scorer.south] (scorernote)
-  {$3d+64\rightarrow512\rightarrow256\rightarrow1$};
 \node[note, below=of softmax.south]        {$u\in\mathbb{R}^K\rightarrow\pi\in\Delta^{K-1}$};
 
-\draw[flow] (candidate)  -- (cardencoder);
-\draw[flow] (cardencoder) -- (embedding);
-\draw[flow] (pool)       -- (pooler);
-\draw[flow] (pooler)     -- (poolsummary);
-\draw[flow] (conditions) -- (context);
-\draw[flow] (context)    -- (contextsummary);
+% Lanes, each arrow labeled with the number of values it carries per card.
+\draw[flow] (candidate)   -- node[width, above] {$775$} (cardencoder);
+\draw[flow] (cardencoder) -- node[width, above] {$d$}   (embedding);
+\draw[flow] (pool)        -- node[width, above] {$775$} (pooler);
+\draw[flow] (pooler)      -- node[width, above] {$d$}   (poolsummary);
+\draw[flow] (conditions)  -- node[width, above] {$43$}  (context);
+\draw[flow] (context)     -- node[width, above] {$64$}  (contextsummary);
 
-\draw[flow, rounded corners=2.5pt] (embedding.east)      -- ++(0.55,0) |- (scorer.west);
-\draw[flow]                        (poolsummary.east)    -- (scorer.west);
-\draw[flow, rounded corners=2.5pt] (contextsummary.east) -- ++(0.55,0) |- (scorer.west);
-\fill[black!68] (12.50,-2.40) circle (1.0pt);
-\draw[flow] ([yshift=-1.1mm]scorernote.south) -- (softmax.north);
+% Four inputs to the scorer: e_i, e_i * p, p and h.
+\draw[flow] (embedding.east) -- node[width, above, pos=0.78] {$e_i$: $d$}
+  (embedding.east -| scorer.west);
+\draw[flow] (product.east) -- node[width, above, pos=0.55] {$d$}
+  (product.east -| scorer.west);
+\draw[flow] (poolsummary.east) -- node[width, above, pos=0.78] {$p$: $d$}
+  (poolsummary.east -| scorer.west);
+\draw[flow] (contextsummary.east) -- node[width, above, pos=0.78] {$h$: $64$}
+  (contextsummary.east -| scorer.west);
+
+% Branches into the product.
+\node[junction] at (12.00,0) {};
+\node[junction] at (12.00,-2.40) {};
+\draw[flow] (12.00,0)     -- node[width, right] {$d$} (product.north);
+\draw[flow] (12.00,-2.40) -- node[width, right] {$d$} (product.south);
+
+\draw[flow] (scorer.south) -- node[width, right] {$K$ scores} (softmax.north);
 \end{tikzpicture}
-\caption{The geometry of DraftFM for one observed pick. Each of the $K$ real
-pack cards begins as the same 775-feature representation and becomes one
-$d$-dimensional row. The pool is compressed to one $d$-vector, the observed
-draft state becomes one 64-vector, and the scorer receives $3d+64$ values for
-each candidate. Its $K$ scalar outputs form a probability vector over exactly
-the real cards in the pack. Batch and storage padding are omitted because they
-do not enter the scorer.}
+\caption{DraftFM for one observed pick. Gray boxes are observed inputs, shaded
+boxes are learned modules and white boxes are computed vectors. Each arrow is
+labeled with the number of values it carries for one card. Each of the $K$
+cards in the pack is a row of 775 features and becomes a card vector $e_i$ of
+$d$ numbers. The pool becomes one vector $p$ of $d$ numbers, and the state of
+the draft one context vector $h$ of 64. The scorer reads four inputs for each
+card: $e_i$, $p$, their elementwise product $e_i\odot p$ and $h$. That is
+$3d+64$ numbers, or 832 at $d=256$. Its $K$ scores go through a softmax over
+the real cards of the pack, which gives the probability vector $\pi$. Storage
+padding is left out because it receives probability zero.}
 \label{fig:draftfm-architecture}
 \end{figure}
 
-Here $q_j$ is the number of copies of pooled card $j$, $\odot$ is an
-elementwise product, and $u_i$ is the candidate's unnormalized score. The same
-card encoder and scorer are used for every expansion. The scorer emits one
-scalar $u_i$ for each of the $K$ real candidates. Softmax normalization across
-those $K$ scores produces a length-$K$ vector of choice probabilities, and the
-observed pick identifies the target entry of that vector. Candidates are not
-concatenated into a single pack feature vector.
+The card encoder $f_{\mathrm{card}}$ applies layer normalization to the 775
+inputs, a linear layer to 512 units, a GELU activation (Gaussian error linear
+unit), a linear layer to $d$ units, a second GELU and a second layer
+normalization. The same weights serve every card, every position in the draft
+and every set.
 
-The card encoder applies layer normalization before the first linear layer and
-after the final GELU activation. The pool store reserves 46 distinct-card slots.
-That figure is an architectural capacity, not an observed count: the largest
-pool anywhere in the collection holds 44 distinct cards, and a row that needed
-more than the reserved 46 would abort the build rather than be silently
-truncated. Each card embedding is augmented by a learned count embedding, with counts
-capped at eight. Four learned queries summarize this unordered collection
-through four-head cross-attention. This construction does not assign meaning
-to the order in which the pool happens to be stored and is closely related to
-attention-based models for set-valued inputs \citep{lee2019}. A learned null token
-represents the empty P1P1 pool.
+The first linear layer of the encoder already embeds the type and keyword
+slots. Write the layer as $Wx+c$, where $W$ is a $512\times775$ weight matrix
+with column $W_j$ for input $j$, and set the normalization aside for a moment.
+Then $Wx$ is the sum of the columns $W_j$ of the indicator slots that are on,
+plus the other columns weighted by their values. Column $W_j$ is a learned
+vector of 512 numbers for slot $j$. Thus the layer looks up one vector for each
+type, subtype and keyword the card has and adds them, which is exactly an
+embedding table followed by a sum. The normalization in front rescales that
+sum by a factor between 5 and 10 for each card and shifts it. The 308 type and
+keyword columns of $W$ hold 9.6\% of the model's parameters. A separate,
+narrower embedding of the 294 subtype and keyword slots would confine their
+vectors to fewer dimensions and save at most 9.2\% of the parameters.
+Section~\ref{sec:ablations} trains one.
 
-The context pathway embeds the drafter's observed game win-rate bucket, number
-of games bucket, and event format. 17Lands buckets both covariates for privacy
-and does not publicly document their precise computation window, so we use them
-as given, as a per-event skill signal rather than a calibrated skill estimate. It also receives seven functions of pack
-number, pick number, and current pool size, together with four public shape
-descriptors. These are normalized card-list size and indicators for 13-, 14-,
-or 15-pick packs. A small multilayer perceptron reduces these inputs to 64 dimensions. The
-candidate scorer concatenates the candidate embedding, pool summary, their
-elementwise interaction, and this context. A $512$--$256$ multilayer perceptron
-then emits one score. A softmax over the valid cards in the pack turns those
-scores into choice probabilities. Candidates do not attend directly to one
-another in the width-comparison models. Pack composition determines which candidate
-scores enter the softmax.
+The scorer input in~\eqref{eq:scorer} has four parts: the card vector $e_i$
+($d$ numbers), the pool vector $p$ ($d$), their elementwise product
+$e_i\odot p$ ($d$) and the context vector $h$ (64). That makes $3d+64$
+numbers, or 832 at $d=256$. The product lets one unit of the scorer's first
+layer compute a weighted inner product $\sum_k w_k e_{ik}p_k$ of the card and
+the pool directly. From $e_i$ and $p$ alone, that layer could only add a
+function of the card to a function of the pool, and any interaction between
+the two would have to come from the activations that follow. The scorer
+$f_{\mathrm{score}}$ is a multilayer perceptron with hidden layers of 512 and
+256 units, and it is applied to each card in the pack with the same weights.
+The cards in a pack do not attend to one another, so the other cards affect a
+card's probability only through the softmax.
 
-The implementation also permits an attention tower over the complete card list
-of a set. A development comparison found that the simpler version without that
-tower performed better, so the width comparison keeps that tower off. Every
-candidate is still compared with the current pack through the final softmax.
-The three widths contain 979,823, 1,637,999, and 3,740,783 fitted parameters,
-respectively. None contains a card or set embedding. Their only set-relative
-information comes from observable card features, the cards accumulated in the
-pool, the cards currently offered, and the four shape descriptors above.
+The pool path reuses the card encoder. Each pool card's vector $e_j$ is added
+to a learned embedding of its copy count $q_j$, and four learned query vectors
+attend over the pool cards with four-head cross-attention, as in the models for
+set-valued inputs of \citet{lee2019}. Each query returns a weighted sum over
+the pool cards, so the order in which they are stored has no effect. A linear
+layer maps the four outputs to $p$. At the first pick of the draft the pool is
+empty, and the queries attend to a single learned vector instead.
 
-We compared card widths $d\in\{128,256,512\}$ under the fixed recipe of
-Table~\ref{tab:fitting-recipe}, evaluated zero-shot on the three development
-expansions. Differences were small at the aggregate: the three-set mean top-1
-spread was 0.21 percentage points, with set-level variation and no width best on
-every set. We selected the middle width, $d=256$, which achieved the best
-three-set mean, was at least as accurate as the smaller model on every set
-within sampling uncertainty, and uses 44\% of the largest model's parameters and
-43\% of its training time. These three expansions are development sets;
-Section~\ref{sec:development-design}.
-Per-set results for every width and measure appear in
-Appendix~\ref{app:additional-results}.
+The context path takes 43 numbers in five groups. The first three are
+embeddings: (1) the win-rate bucket in 16 numbers, (2) the games-played bucket
+in 8 and (3) the event format in 8. Then (4) seven numbers are functions of
+the pack number, the pick number and the number of cards taken. Last, (5) four
+numbers give the shape of the set: its card count divided by 400 and
+indicators for packs of 13, 14 or 15 picks. A perceptron with 128 hidden units
+maps the 43 numbers to $h$. The first two groups are the skill inputs. 17Lands publishes both in buckets and does
+not say over what window they are computed, so we take them as given. They
+enter only the context path. Thus a card's vector is the same for every
+drafter, and the skill inputs can change the order of the cards in a pack only
+through the hidden layers of the scorer.
 
-The model used for the prospective forecast is a separate run at that width,
-refit from fresh weights on all 32 sets under the same recipe. It carries the
-same 1,637,999 fitted parameters as the $d=256$ development model and is
-identified by the checkpoint digest \texttt{9442f1de}\ldots
-Section~\ref{sec:final-refit-protocol} gives its protocol and provenance.
+Let us continue with the example. The pack holds nine distinct cards, so the
+softmax runs over nine scores, and a uniform guess gives each card 1/9, or
+0.111. With the drafter's pool, the model gives Gollum, Silent Slinker 0.526,
+the highest of the nine (Table~\ref{tab:example}). The other black card in
+the pack, Front Porch Sentries, gets 0.244, so the two black cards hold 0.770
+between them. Now empty the pool and change nothing else. Gollum falls to
+0.106, fifth of nine, and the white Lake-town Lookout leads at 0.269. The two
+black cards now hold 0.158 and the two white cards 0.429. The white, blue and
+green cards and the land all gain, so here the pool works through its colors.
+No single pool card decides the pick: removing any one of the five leaves
+Gollum first, at 0.48 to 0.56, and that includes the earlier copy of Gollum.
+Of course, an empty pool at the sixth pick never occurs in a real draft, so
+this change puts the model in a state it never saw in training.
 
-Training minimizes cross-entropy between the softmax distribution and the
-observed 17Lands pick. All picks from a draft remain together. A deterministic
-hash of the draft identifier assigns 95\% of drafts from the 29 fitting sets to
-training and 5\% to internal validation. This produces 149,483,436 fitting
-picks and 7,877,705 reserved validation picks. Internal validation selects the
-checkpoint within each run. The internal-validation data exclude all three
-development environments. Each check
-evaluates at most 200,000 reserved picks distributed approximately evenly
-across set-format shards.
+We also tried an attention layer over the full card list of a set. It was less
+accurate in a development comparison on BRO, so no model in this paper uses it.
+Thus the model knows a set only through the cards in the pack and the pool and
+through the four shape numbers.
 
 \begin{table}[tb]
 \centering
-\caption{Fixed fitting recipe used for every model width.}
+\caption{Parameters of DraftFM at $d=256$ by module. The two indented rows are
+parts of the card encoder.}
+\label{tab:param-counts}
+{\small
+\begin{tabular}{L{0.30\textwidth}L{0.36\textwidth}rr}
+\toprule
+Module & Layers & Parameters & Share \\
+\midrule
+Card encoder & Normalization, $775\rightarrow512\rightarrow d$,
+normalization & 530,702 & 32.4\% \\
+\quad First linear layer & $775\rightarrow512$ & 397,312 & 24.3\% \\
+\quad Type and keyword columns & 308 of its 775 input columns & 157,696 &
+9.6\% \\
+\addlinespace
+Pool path & Count embedding, four queries, four-head attention,
+$4d\rightarrow d$, empty-pool vector & 529,152 & 32.3\% \\
+\addlinespace
+Context path & Embeddings of win rate, games and format,
+$43\rightarrow128\rightarrow64$ & 20,064 & 1.2\% \\
+\addlinespace
+Scorer & $3d+64\rightarrow512\rightarrow256\rightarrow1$ & 558,081 & 34.1\% \\
+\midrule
+Total & & 1,637,999 & 100\% \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+The card encoder, the pool path and the scorer each hold about a third of the
+1,637,999 parameters at $d=256$. The context path, which holds both skill
+inputs, holds 1.2\%.
+
+\subsection{Training}
+\label{sec:training}
+
+Training minimizes the cross-entropy between the model's probabilities and the
+observed pick. The training picks of one set and format form a shard. Each
+batch holds 8,192 picks from one shard, and the shard is drawn with
+probability proportional to the square root of its number of picks. Internal
+validation on 5\% of the drafts of the training sets chooses the checkpoint
+within a run. Table~\ref{tab:fitting-recipe} gives the recipe.
+
+\begin{table}[tb]
+\centering
+\caption{Training recipe, the same for every card width.}
 \label{tab:fitting-recipe}
 \begin{tabular}{L{0.22\textwidth}L{0.27\textwidth}L{0.41\textwidth}}
 \toprule
@@ -796,364 +788,116 @@ optimization with decoupled weight shrinkage \\
 \addlinespace
 Learning rate & Peak $10^{-3}$ with 2,000-step linear warmup, then cosine decay
 to a floor of 1\% of peak &
-Stable initial updates followed by progressively smaller steps \\
+Stable first updates followed by smaller and smaller steps \\
 \addlinespace
 Batch construction & 8,192 picks with shard probability proportional to
-$n_s^{0.5}$ & Balance large-set coverage against domination by the largest
-files \\
+$n_s^{0.5}$ & Cover the large sets without letting the largest files dominate \\
 \addlinespace
 Regularization & Weight decay 0.01, dropout 0.10 in the candidate scorer only,
 and label smoothing 0.05 &
 Discourage brittle weights and overconfident probabilities \\
 \addlinespace
-Gradient control & Global gradient norm capped at 1.0 & Prevent an isolated
-large update from destabilizing fitting \\
+Gradient control & Global gradient norm capped at 1.0 & Keep one large
+update from destabilizing training \\
 \addlinespace
-Stopping rule & At most four corpus-equivalent passes, validation every 2,000
-steps, and patience of three checks & Retain the strongest unseen-draft checkpoint
-instead of the final update \\
+Stopping rule & At most four passes over the corpus, validation every 2,000
+steps, and patience of three checks & Keep the checkpoint with the best
+validation score \\
 \addlinespace
 Random seed & 17 & Make initialization and sampling reproducible \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-These are conventional, fixed optimization controls. The peak learning rate
-and weight decay equal the defaults of PyTorch's
-\texttt{torch.optim.AdamW}.\footnote{The PyTorch AdamW documentation gives
-default values of $10^{-3}$ and 0.01, respectively. See
-\url{https://docs.pytorch.org/docs/stable/generated/torch.optim.AdamW.html}.}
-The $\beta_2=0.98$ moment coefficient and dropout rate 0.10 follow standard
-attention-model practice \citep{vaswani2017}. Weight decay gently
-shrinks fitted weights. Dropout randomly suppresses 10\% of the activations in
-the candidate scorer's first hidden layer during training and is applied nowhere
-else in the network. Label smoothing trains against a mixture of 95\% of the
-observed-pick target and 5\% of a uniform distribution over the valid pack.
-That last choice is especially natural for behavioral data, where the recorded
-selection is an observation rather than a uniquely correct answer.
+These are ordinary settings, fixed in advance, except the card width. Label
+smoothing trains against a mixture of 95\% of the observed pick and 5\% of a
+uniform distribution over the pack. We compared three card widths,
+$d\in\{128,256,512\}$, with 979,823, 1,637,999 and 3,740,783 parameters
+(Section~\ref{sec:results}). The model behind the Hobbit forecast is a
+separate run at $d=256$ on all 32 sets (Section~\ref{sec:protocol}).
 
-Every constant in Table~\ref{tab:fitting-recipe} is held fixed across the
-width comparison. The sole search dimension is the learned card width
-$d\in\{128,256,512\}$. The purpose is to compare representational capacity
-under one ordinary, stable recipe, not to optimize a separate training recipe
-around each development set. No substantive conclusion depends on treating
-these routine constants as uniquely optimal.
+\section{Evaluation}
+\label{sec:evaluation}
 
-Skill conditions the scorer rather than the card representation. All available
-players can contribute examples during fitting, while inference can hold the
-skill variables at a prespecified deployment value. A P1P1 rating is obtained
-by using the empty-pool state and scoring all cards under that same fixed
-condition. During an actual draft, the identical model instead scores the cards
-in the current pack against the cards already selected.
-Section~\ref{sec:experimental-design} will specify how the model width and
-deployment condition are chosen.
-
-\section{Development Evaluation}
-\label{sec:development-evaluation}
+We test the model on three sets withheld in full from training.
+Section~\ref{sec:design} gives the design and defines the measures,
+Section~\ref{sec:results} compares three card widths,
+Section~\ref{sec:position} reads agreement by position in the draft and
+Section~\ref{sec:ablations} removes parts of the model.
 
 \subsection{Design}
-\label{sec:experimental-design}
+\label{sec:design}
 
-\subsubsection{Whole-Expansion Development Comparison}
-\label{sec:development-design}
+We withhold three sets in full: BRO, FDN and MSH. Models at three card widths
+are fit on the other 29 sets. We used the three withheld sets to choose the
+width, and BRO also to drop the set-wide attention layer of
+Section~\ref{sec:network}. Thus they are development sets, and the numbers we
+report on them are optimistic for a set that nobody has looked at. The choice
+of width can explain little of that, because the three widths differ by at
+most 0.21 points in their three-set mean. The three sets released after the
+model was frozen play the role of clean tests
+(Section~\ref{sec:outcome}). We fixed the design below in writing before
+computing any comparison.
 
-The comparison in this paper follows one protocol, fixed in writing before any
-comparison number was produced.\footnote{The protocol is versioned as
-\texttt{eval-protocol-rebuild-v1}, published as an annotated tag at
-\url{https://github.com/brianward92/mtga}, and the evaluation run records that
-identifier alongside its results.} Changing a definition in it after
-seeing results would invalidate the comparison. An earlier protocol, in which
-BRO, TMT, and SOS were development sets and MSH was a frozen single-use test
-set, describes a different experiment. That document and its code are preserved
-unchanged as a historical artifact and are not used here.
+We score every pick in the three sets, 12,571,237 picks in 296,224 drafts,
+with no sampling and no filter on skill. BRO and FDN pool Premier and
+Traditional Draft, and MSH has Premier Draft only. Each pick is scored in its
+observed context: the pool the drafter held, the pack they saw and their own
+skill inputs. Nothing is rolled forward from the model's own earlier picks.
+All three widths score the same picks, so every comparison between widths is
+paired.
 
-BRO, FDN, and MSH are whole-set development environments. They contributed
-neither observed picks nor feature-vocabulary entries to any of the three
-candidate models: the card-feature manifest and all three width variants were
-fit on the remaining 29 sets. They are inspected, compared across widths, and
-used to inform the architecture choice. No set here is a frozen test set, and a
-set code is a filter argument and nothing more.
+We use four measures. For a pick, let $n$ be the number of distinct cards in
+the pack. Two copies of one card count once, because taking either copy is the
+same choice. The target rank is one plus the number of cards the model scores
+above the card taken. \emph{Agreement} is the share of picks with target rank
+one, and \emph{top-3 agreement} the share with target rank at most three.
+\emph{Log loss} is the mean over picks of $-\log p$, in nats, where $p$ is the
+probability the model gives the card taken. \emph{Calibration error} asks
+whether the model's confidence in its top card is warranted. We sort the picks
+by that confidence into 15 bins of equal count and average, over the bins, the
+absolute gap between mean confidence and agreement.
 
-The consequence is stated once, here, and plainly. BRO, FDN, and MSH are
-development sets: they selected the model width. Every number this paper reports
-on them is development evidence, and it reads optimistic relative to a
-never-inspected holdout. The paper has no never-inspected holdout. Later
-sections point back to this paragraph instead of restating it.
+A \emph{forced pick} is a pack with one distinct card left, almost always the
+last pick of a pack. The model cannot miss it, so forced picks raise agreement
+without telling us anything about the model. We therefore report each measure
+over all picks and over \emph{non-forced} picks. The baseline for agreement is
+the \emph{chance rate} $b$, the agreement of a drafter who picks uniformly at
+random, which is the mean of $1/n$ over picks. At the first pick from a pack
+of 15 distinct cards it is $1/15=6.7\%$, and it rises to 50\% at the
+second-to-last pick. Because agreement and pack size move together, we also
+report \emph{chance-normalized agreement},
+\begin{equation}
+\label{eq:chance-normalized}
+\frac{\mathrm{acc}-b}{1-b},
+\end{equation}
+where $\mathrm{acc}$ is agreement on the same picks. It is the share of the
+distance between chance and perfect agreement that the model covers.
 
-The evaluation population is every scored pick in the three sets. There is no
-sampling, and no skill filter is applied to the population itself.
-Table~\ref{tab:dev-population} gives the counts. MSH has no Traditional Draft
-shard, so its per-set numbers are Premier Draft only; per-format rows are
-reported beside the pooled per-set rows so that this asymmetry is visible rather
-than buried in an average. Rows are read from the same memmapped store the
-training loop reads. Because these sets were never trained on, the train and
-validation split recorded inside a shard carries no meaning here and is not
-applied, so all rows are evaluated. Population identity across models is exact:
-all three widths score the same rows of the same shards in the same order, which
-makes every cross-width comparison paired.
+Let us return to the example. Gollum, Silent Slinker is the model's top card,
+so the pick counts toward agreement. Its probability of 0.526 gives a log loss
+of $-\log 0.526=0.643$ nats, against $\log 9=2.197$ for a uniform guess over
+the nine cards, which agrees with the drafter with chance 1/9.
 
-\begin{table}[tb]
-\centering
-\caption{Evaluation population for the whole-expansion development comparison.
-Every scored pick in each set is evaluated, with no sampling.}
-\label{tab:dev-population}
-\setlength{\tabcolsep}{8pt}
-\begin{tabular}{lL{0.24\textwidth}rr}
-\toprule
-Set & Formats & Picks & Drafts \\
-\midrule
-BRO & Premier, Traditional & 4,616,619 & 104,676 \\
-FDN & Premier, Traditional & 6,346,832 & 152,968 \\
-MSH & Premier only & 1,607,786 & 38,580 \\
-\midrule
-Total & & 12,571,237 & 296,224 \\
-\bottomrule
-\end{tabular}
-\end{table}
+We also compute every measure on \emph{experienced drafters}, whose win-rate
+bucket is at least 0.55 and whose games-played bucket is at least 100. Every
+interval is a 95\% bootstrap interval that resamples whole drafts, because the
+picks of one draft share a drafter and a growing pool
+(Appendix~\ref{app:evaluation}).
 
-Scoring uses the training and serving forward path unchanged. The model runs in
-evaluation mode with dropout disabled and gradients switched off. Each pick is
-scored from its own observed context, meaning the pool the drafter actually held
-and the pack they actually saw; nothing is rolled forward from the model's own
-earlier predictions. Conditioning in this comparison is \emph{human mode}: every
-pick is scored with the drafter's own observed win-rate and games-played bucket,
-exactly as training-time validation does. Deployment-mode conditioning, in which
-the skill variables are held at a prespecified value, is a serving question and
-belongs to the forecast protocol of Section~\ref{sec:final-refit-protocol}
-rather than to this comparison.
+\subsection{Results}
+\label{sec:results}
 
-Before any pick is scored, the rail verifies and aborts on mismatch that the
-on-disk feature manifest's content hash equals the expected value, that every
-run record and every checkpoint carries that same manifest hash, and that each
-checkpoint file's SHA-256 equals the digest recorded when it was written. A
-feature width supplied by a shard that does not match the width a checkpoint
-expects is refused rather than silently truncated.
-
-Execution is two-phase, which separates inference from reporting. Phase A runs
-each checkpoint once over each set and format and writes one prediction file per
-combination, holding one row per scored pick with its rank, probabilities, log
-loss, and the drafter's skill fields. Phase B derives every table, curve, and
-figure in this paper from those cached files and never loads a network.
-Re-deriving a reported number therefore requires no accelerator, and every
-number in Section~\ref{sec:development-results} and
-Appendix~\ref{app:additional-results} traces to a cached file whose digest is
-recorded alongside the run.
-
-Uncertainty is computed at the level of the draft, not the pick, because picks
-within one draft are not independent. The rebuild store carries the shard data
-but not the original draft identifier, so a draft key is derived from the shard
-itself: a draft's picks are contiguous and strictly increasing in pack and pick
-number, so a new draft is declared when that key fails to increase or when the
-stored split hash of the draft identifier changes. Neither rule can split one
-true draft in two, and two adjacent drafts merge only if the pick key increases
-across their boundary and they also collide in a 1000-way hash, which is
-expected to happen fewer than once per shard against 13,000 to 133,000 drafts.
-This is a documented approximation, and it affects only the width of a
-confidence interval, never a point estimate.
-
-\subsubsection{Measures and Width Decision}
-\label{sec:evaluation-measures}
-
-Let $n$ be the number of real candidates in the pack and let the target rank be
-one plus the number of candidates the model scores strictly above the card the
-human took. Four measures are reported.
-
-\emph{Top-1 agreement} is the primary behavioral measure. It is the fraction of
-picks whose target rank is one, that is, the fraction of picks on which the
-model's most probable card is the card the human selected. Using the rank rather
-than the argmax means an exact score tie with the human's card counts as
-agreement; the two definitions can differ only on exact floating-point ties, and
-the rail measures and reports that disagreement count as a diagnostic.
-\emph{Top-3 agreement} is the fraction of picks whose target rank is at most
-three. \emph{Mean log loss} is the mean of $-\log p$ over picks, in nats, where
-$p$ is the probability the softmax over the pack's real candidates assigns to
-the card the human took. \emph{Top-label expected calibration error} asks
-whether the model's stated confidence in its own recommendation is warranted:
-confidence is the probability of the model's argmax candidate, accuracy is
-whether that argmax matched the human pick, and the two are compared within 15
-equal-mass bins, each holding the same number of picks rather than spanning the
-same probability width, and averaged with weights proportional to bin size.
-
-A \emph{forced pick} is a pack with exactly one real candidate.\footnote{A
-candidate is a distinct card \emph{name}: duplicate copies of the same card
-collapse into one alternative, since choosing either copy is the same choice. A
-pack can therefore be forced before its physical cards run out. In FDN, whose
-packs are 14 picks long, 1,312 of the 452,845 pick-13 rows, 0.29\%, offer two
-physical cards with a single name between them and so count as forced.} It is scored
-trivially, because the rank is always one and the probability is always one, so
-forced picks inflate top-1 and deflate both log loss and calibration error.
-Forced picks are the final pick of each pack almost without exception. We
-therefore report every metric twice, once over all picks and once over
-non-forced picks only, and treat neither as the sole headline.
-
-The natural reference point for agreement is the \emph{$1/n$ baseline}, the
-agreement a uniform-random picker would achieve on the same picks. It is
-computed per draft position as the mean of $1/n$ over the picks in that
-position, which is a mean of reciprocals rather than the reciprocal of a mean
-pack size. Because a pack loses one card per pick, this baseline rises steeply
-over a pack and reaches one at the forced final pick, so raw agreement and pack
-size move together. Where that mechanical component must be removed we report
-chance-normalized agreement, $(\mathrm{acc}-b)/(1-b)$ with $b$ the position's
-baseline, excluding forced picks where $b=1$ leaves the quantity undefined.
-
-Each measure is also reported on an \emph{expert} slice as well as on all
-drafters. The expert slice is high win rate and high experience together, a
-game win-rate bucket of at least 0.55 and a games-played bucket of at least 100,
-which is the same definition the earlier protocol used.
-
-All intervals reported in this paper are 95\% percentile cluster bootstraps with
-the draft as the resampling unit and $B=1000$ resamples at a fixed seed. Drafts
-are drawn with replacement, $n$ from $n$, the statistic is recomputed on the
-resampled collection of whole drafts, and the 2.5th and 97.5th percentiles form
-the interval. All measures share identical resamples, so their intervals are
-mutually consistent, and chance-normalized statistics are recomputed inside each
-resample rather than transformed from a raw interval. Calibration error is not a
-mean over picks, so it uses a separate kernel in which the bin edges are held
-fixed at their full-sample equal-mass values instead of being recomputed in each
-resample. That fixed-edge choice is the single approximation in the interval
-machinery. The calibration point estimate is unaffected, and the run's self-test
-measures the resulting interval discrepancy against the literal estimator on a
-subsample and fails if it exceeds $2\times10^{-3}$.
-
-The draft is the resampling unit because picks are not independent. The picks of
-one draft share a drafter, an evolving pool, and the packs passed around a pod,
-so resampling whole drafts captures arbitrary dependence within a draft by
-construction. Independence is then assumed across drafts, not across picks. Two
-residual layers are not captured. The same anonymous player contributes multiple
-drafts, and player identity is absent from the public data, so player-level
-clustering is not possible. Tracked drafters also occasionally share a pod, so a
-small fraction of nominally distinct drafts saw the same physical packs. Both
-would, if anything, widen the intervals rather than narrow them. At the level of
-a single pack-and-pick cell the question does not arise, because each draft
-contributes at most one pick there and the cluster bootstrap coincides with the
-simple binomial interval.
-
-Results are displayed by set before any average. The unweighted three-set mean
-is printed after the per-set rows as a summary and is not a winner rule: a width
-that leads on the mean while losing on an individual set must have that reversal
-stated explicitly, and equal predictive performance at materially lower size and
-runtime is a legitimate reason to prefer a smaller width. The width decision is
-made by the author after reviewing predictive performance, parameter count, and
-training time together, and the decision rule was fixed before the numbers were
-seen.
-
-\subsubsection{Final Refit and Forecast Protocol}
-\label{sec:final-refit-protocol}
-
-The model that produces the prospective forecast is not the development
-checkpoint under a new name. After the width decision was made, a fresh feature
-manifest was built over all 32 sets and a new model was fit at $d=256$ from
-randomly initialized weights, with no initialization from any width-comparison
-checkpoint. It is a separate run, trained from a clean tree at
-repository revision \texttt{7c113e1}. Every constant in
-Table~\ref{tab:fitting-recipe} is unchanged, including the random seed 17. The
-only differences from a width-comparison run are the corpus, which now includes
-BRO, FDN, and MSH, and the feature manifest, which is rebuilt over that corpus.
-
-The corpus is the complete 60-shard collection of 169,932,378 observed picks
-described in Section~\ref{sec:data-sources}. The same deterministic split by
-draft identifier assigns 161,428,453 picks to fitting and 8,503,925 to internal
-validation, and internal validation again selects the checkpoint within the run.
-MSH contributes its Premier Draft shard only, because no Traditional Draft file
-exists for it. Fitting reached its best internal-validation top-1 agreement of
-68.34\% at step 34,000 of 78,822 planned steps, and the run took two hours and
-42 minutes of wall-clock time. The fitted model has 1,637,999 parameters, and
-its selected checkpoint has SHA-256 digest
-\texttt{9442f1de}\ldots. Because these development sets are now inside the
-fitting corpus, this internal-validation figure is not comparable to the
-zero-shot development numbers in Section~\ref{sec:development-results}, and no
-zero-shot claim is made for this model on any set.
-
-The rebuilt manifest has content hash \texttt{793b9db7}\ldots\ and populates its
-two data-dependent vocabularies from the 32 fitting sets. The creature-subtype
-vocabulary reaches its reserved capacity, filling all 128 slots. The keyword
-vocabulary fills 145 of its 166 reserved slots. HOB contributes nothing to
-either vocabulary, and this is a verified property rather than an intention: a
-control manifest rebuilt with the HOB card records made available to the
-vocabulary selector produces a byte-identical content hash, which is only
-possible if no HOB card introduced a vocabulary entry. All 321 HOB expansion
-records nevertheless encode successfully to the standard 775 finite features, so
-no HOB card is missing a representation. HOB introduces exactly one keyword that
-the vocabulary does not contain, Mountaincycling, and it is counted in the
-unmatched channel described in Section~\ref{sec:card-representation} rather than
-receiving a fitted column of its own. HOB therefore contributes public card
-descriptions and nothing else. It supplies no picks, no outcomes, no community
-ratings, and no fitted vocabulary entries.
-
-Serving artifacts were exported from the selected checkpoint and checked against
-the training forward path on real held-out picks. The largest absolute
-discrepancy between the training implementation and the exported serving graph
-was $3.6\times10^{-6}$, and the two agreed on the recommended card for all 1,536
-picks checked. The reported forecast is therefore a property of the fitted
-model, not of a serving path that drifted from it.
-
-The forecast condition is a fixed P1P1 query. The format is Premier Draft, the
-pool is empty, the position is pack one, pick one, and the pack shape is the
-14-pick shape, which is the shape the two most recent sets in our collection use
-and the shape HOB uses, since HOB has no bonus sheet. Skill and experience are
-held at the threshold pair that defines the expert slice of
-Section~\ref{sec:evaluation-measures}, recorded in the seal manifest as win-rate
-bucket identifier 28, a game win-rate bucket of at least 0.55, and games-played
-bucket identifier 4, a bucket of at least 100 games. The exported serving
-artifacts carry a different default, a 0.66 win-rate bucket and the 1{,}000-game
-bucket, so the sealed ratings are deliberately not identical to what a deployed
-assistant returns under its own defaults. No sensitivity scan over the
-conditioning is performed; the condition is chosen once and frozen.
-
-The card universe is every one of the 321 HOB expansion records in the frozen
-Scryfall snapshot, which is the complete official card list as that snapshot
-mirrors it. Scores are published as a ranking over the 193 unique card names,
-identical printings share a score under a documented deduplication rule, and
-basic lands are flagged as display-only. This universe is a verified superset of
-the 188 non-basic draftable cards that every content-creator source covers, so
-no comparison is limited by the model's coverage.
-
-The raw score, rank, and percentile are the statistical forecast. A letter grade
-is a presentation layer on top of them, and its rule is frozen before any
-comparison statistic is computed. The ladder has 13 levels: every letter from A
-to D carries a plus and a minus variant and F is unsigned, giving A+, A, A$-$,
-B+, B, B$-$, C+, C, C$-$, D+, D, D$-$, and F. Letters are assigned by fixed
-percentile bands of the scored universe, not by fixed score cutoffs, so the
-distribution of DraftFM letters is fixed by construction.
-Table~\ref{tab:letter-ladder} gives the bands.
+Table~\ref{tab:width-top1} gives agreement on each withheld set at each width,
+and Appendix~\ref{app:additional} gives the other measures.
 
 \begin{table}[tb]
 \centering
-\caption{The frozen 13-level letter ladder. Each band is a percentage of the
-scored card universe, assigned by rank. The percentages sum to 100.}
-\label{tab:letter-ladder}
-{\small
-\setlength{\tabcolsep}{4.5pt}
-\begin{tabular}{lccccccccccccc}
-\toprule
-Grade & A+ & A & A$-$ & B+ & B & B$-$ & C+ & C & C$-$ & D+ & D & D$-$ & F \\
-\midrule
-Share (\%) & 2 & 3 & 5 & 8 & 12 & 12 & 13 & 15 & 12 & 8 & 5 & 3 & 2 \\
-\bottomrule
-\end{tabular}
-}
-\end{table}
-
-\subsection{Width Comparison Results}
-\label{sec:development-results}
-\label{sec:whole-expansion-results}
-
-Table~\ref{tab:width-top1} gives the primary result: top-1 agreement on each
-development expansion for each of the three card widths, over the full
-population of 12,571,237 picks in 296,224 drafts. Per-set rows come first, and
-the unweighted three-set mean is printed after them as a summary rather than as
-a decision rule. Top-3 agreement, mean log loss, and top-label calibration
-error appear in Appendix~\ref{app:additional-results}; the expert-slice and
-per-format values accompany the artifact data.
-
-\begin{table}[tb]
-\centering
-\caption{Top-1 agreement (\%) on the three whole-expansion development sets, all
-drafters, formats pooled. The three-set mean is unweighted and is
-a summary, not a winner rule. Point estimates are shown; the 95\% percentile
-cluster-bootstrap intervals resampling drafts ($B=1000$) have half-widths of at
-most $\pm0.09$ percentage points on these values, and complete intervals
-accompany the artifact data.}
+\caption{Agreement (\%) on the three withheld sets, all drafters, formats
+pooled. The rows for all three sets give total picks and drafts and the
+unweighted mean agreement. The 95\% intervals have half-widths of at most
+0.09 points. Uniform chance is 22.09\%, 23.28\% and 23.23\% on BRO, FDN and
+MSH over all picks, and 16.54\%, 17.37\% and 17.32\% over non-forced picks.}
 \label{tab:width-top1}
 {\small
 \setlength{\tabcolsep}{8pt}
@@ -1168,60 +912,34 @@ BRO & 4,616,619 & 104,676 & 50.63 & 50.83 & 49.89 \\
 FDN & 6,346,832 & 152,968 & 60.15 & 60.37 & 60.56 \\
 MSH & 1,607,786 & 38,580 & 56.71 & 56.67 & 56.79 \\
 \addlinespace
-Mean & 12,571,237 & 296,224 & 55.83 & 55.96 & 55.75 \\
+All three & 12,571,237 & 296,224 & 55.83 & 55.96 & 55.75 \\
 \midrule
 \multicolumn{6}{l}{\emph{Non-forced picks}} \\
 BRO & 4,309,696 & 104,663 & 47.11 & 47.33 & 46.32 \\
 FDN & 5,892,768 & 152,941 & 57.08 & 57.32 & 57.52 \\
 MSH & 1,492,957 & 38,571 & 53.38 & 53.34 & 53.47 \\
 \addlinespace
-Mean & 11,695,421 & 296,175 & 52.52 & 52.66 & 52.44 \\
+All three & 11,695,421 & 296,175 & 52.52 & 52.66 & 52.44 \\
 \bottomrule
 \end{tabular}
 }
 \end{table}
 
-The three widths land close together. Across the whole population the largest
-per-set difference between any two widths is 0.94 percentage points, on BRO, and
-the three-set mean spans only 0.21 points from best to worst. Level differences
-between the sets themselves are far larger than differences between widths: BRO
-sits near 50\%, MSH near 57\%, and FDN near 60\% at every width. A set's
-difficulty, not the model's capacity, dominates this table.
-
-No width wins everywhere, and the reversals are explicit. On BRO the middle
-width leads and the largest width is last, 0.94 points behind it with disjoint
-intervals. On FDN and MSH the ordering flips and the largest width leads. On FDN
-it leads its runner-up, $d=256$, by 0.19 points. On MSH it stands 0.12 points
-above $d=256$, but $d=256$ is last there and the runner-up is $d=128$, over
-which the lead is 0.08 points with overlapping intervals. The pattern is
-identical on non-forced picks
-and on the expert slice, so it is not an artifact of the forced-pick rule or of
-the population's skill mix. Because the mean-best width is not the set-best
-width on two of three sets, the mean is reported as a summary and the reversals
-are stated rather than averaged away.
-
-We selected $d=256$. It achieves the best three-set mean on all four
-slice-by-policy combinations. Against the smaller width it is at least as
-accurate on every set: it leads on BRO and FDN with disjoint intervals, and on
-MSH the two are indistinguishable, with intervals that overlap over most of
-their length. Against the largest width it gives up 0.19 points on FDN and 0.12
-points on MSH and gains 0.94 points on BRO. What it buys is compression.
-Table~\ref{tab:width-efficiency} gives the cost side: the selected model holds
-1,637,999 parameters, which is 44\% of the largest model's 3,740,783, and it
-trained in 3.02 hours against 6.99, or 43\% of the time. It also scores about
-2.4 times as many picks per second at evaluation. Paying 2.3 times the
-parameters and 2.3 times the training time to move a three-set mean by
-$-0.21$ points, while losing nearly a full point on one of the three sets, is
-not a trade we take. Equal predictive performance at materially lower size and
-runtime was fixed in the protocol as a legitimate reason to prefer a smaller
-width, and that is the case here.
+The width barely matters, and the set matters a lot. Across widths the
+three-set mean spans 0.21 points, while BRO sits near 51\%, MSH near 57\% and
+FDN near 60\% at every width. No width wins on every set. The middle width
+leads on BRO, by 0.94 points over the largest, and the largest leads it by
+0.19 and 0.12 points on FDN and MSH. We chose $d=256$. It has the best
+three-set mean, on all picks and on non-forced picks, for all drafters and for
+experienced drafters. It also needs 44\% of the parameters and 43\% of the
+training time of $d=512$ (Table~\ref{tab:width-efficiency}).
 
 \begin{table}[tb]
 \centering
 \caption{Size and cost of the three widths. Training time is wall clock on the
-same device; evaluation throughput is measured over the full 12,571,237-pick
-development population. Internal-validation top-1 is measured on reserved drafts
-from the 29 fitting sets and is not a development-set result.}
+same device. Evaluation speed is measured over the 12,571,237 withheld picks.
+Internal validation is top-1 agreement on held-out drafts of the 29 training
+sets.}
 \label{tab:width-efficiency}
 {\small
 \setlength{\tabcolsep}{7pt}
@@ -1238,144 +956,288 @@ Internal val.\ top-1 \\
 }
 \end{table}
 
-Two limits on this table should be carried forward. First, these are development
-sets; Section~\ref{sec:development-design}. Second, the internal-validation column of
-Table~\ref{tab:width-efficiency} separates the three widths by 0.06 percentage
-points and orders them $512>128>256$, which is not the order any width takes on
-BRO or FDN. Held-out drafts from sets the model has already seen do not
-substitute for a whole unseen expansion, which is the reason the whole-set
-comparison exists.
+Internal validation would have told us little. It separates the three widths
+by only 0.06 points, and at $d=256$ it reaches 68.56\%, 8 to 18 points above
+agreement on the withheld sets. Thus held-out drafts of the training sets
+cannot stand in for a set the model has never seen, and that is why we
+withhold whole sets.
 
-\subsection{Predictive Behavior Across the Draft}
-\label{sec:by-position-results}
+\subsection{Draft Position}
+\label{sec:position}
 
-Aggregate top-1 agreement conceals a strong positional structure. Following
-\citet{ward2021}, we report agreement in each pack-and-pick cell beside the agreement
-a uniform-random picker would achieve there, the mean of $1/n$ over the picks in
-that cell (Figure~\ref{fig:top1-by-position}). Their pattern reproduces on all
-three development sets. Agreement is highest at the first pick of a pack, between
-0.49 and 0.59, falls to a minimum within the first five picks, between 0.35 and
-0.51, and then climbs to between 0.72 and 0.87 at the last non-forced pick before
-the forced final pick trivially reaches one. Because a pack loses one card per
-pick, the random baseline climbs over the same span from 0.067 to 0.50. Pack size
-and agreement move together, so the aggregate number cannot by itself be read as
-evidence about how the model uses context. We therefore also report
-chance-normalized agreement, $(\mathrm{acc}-b)/(1-b)$ with $b$ the cell's
-baseline, excluding the forced final pick where $b=1$ leaves the quantity
-undefined (Figure~\ref{fig:norm-by-pick}).
+Agreement depends strongly on where a pick falls in the draft.
+Figure~\ref{fig:top1-by-position} plots it at each pack and pick for $d=256$,
+beside the chance rate, as \citet{ward2021} do for M19. The pattern they
+report holds on all three sets. Agreement is highest at the first pick of a
+pack, between 49\% and 59\%. It falls to a low within the first five picks,
+between 35\% and 51\%, and then climbs to between 72\% and 87\% at the last
+non-forced pick. Over the same span the chance rate climbs from 6.7\% to 50\%.
 
 \begin{figure}[tb]
 \centering
 \includegraphics[width=\textwidth]{figs/fig1_top1_by_position.pdf}
-\caption{Top-1 agreement against draft position on the three development sets,
-with the uniform-random baseline, the mean of $1/n$, at each position. DraftFM
-$d=256$, all drafters, all picks, formats pooled. Agreement is highest at the
-first pick of each pack, falls to a minimum, marked, within the first five picks,
-and rises to the end of the pack, where the final pick is forced and agreement is
-one by construction. The baseline rises with the same geometry, so pack size and
-agreement move together. Shaded bands are 95\% percentile cluster-bootstrap
-intervals resampling drafts ($B=1000$); they are narrower than the plotted line
-at most positions, with a median width of 0.006.}
+\caption{Agreement by draft position on the three withheld sets, with the
+uniform-chance rate (the mean of $1/n$) at each position. DraftFM $d=256$, all
+drafters, all picks, formats pooled. Dots mark the lowest point in each pack.
+The last pick of each pack is forced, so agreement there is one. The 95\%
+bands have a median width of 0.006 and are narrower than the line at most
+positions.}
 \label{fig:top1-by-position}
 \end{figure}
 
-Normalizing removes the mechanical component but not the positional structure.
-The normalized curve declines over the opening picks of every pack, turns at
-pick 5 or 6, and rises thereafter, gaining between $+0.125$ and $+0.401$ from
-that turn to the last non-forced pick. On eight of the nine pack-by-set curves
-the turn is also the curve's lowest point. The exception is BRO pack 3, whose
-minimum falls at pick 9, 0.345 against 0.351 at pick 5 and 0.350 at pick 6, and
-that is where Figure~\ref{fig:norm-by-pick} places that curve's minimum marker.
-Measured from the true minima rather than from the turn, the gains run from
-$+0.130$ to $+0.401$. We tested whether the rise is monotone from an early pick,
-as an earlier reading of these curves had suggested, and it is not. Taking pick
-3 as the start, none of the nine curves is monotone and ten pick-to-pick
-decreases have 95\% intervals excluding zero; from pick 4, four remain, three of
-them at the step into pick 5. The turn itself is clean: at picks 5 and 6 no
-curve shows a band-supported decrease, and from pick 6 onward the increase is
-band-supported at essentially every step. The sole exception after pick 5 is
-that same BRO pack 3 step from pick 8 to 9, a decrease of 0.011 with a 95\%
-interval of $[-0.016,-0.006]$. The rise also does not generally restore the
-pack's opening level. It does not in BRO packs 1 and 2: pack 1 never returns to
-its pick-1 value, and pack 2's final pick clears that value by 0.0005, far
-inside the intervals. It does in BRO pack 3, where pick 14 reaches 0.476
-$[0.470,0.481]$ against 0.465 $[0.462,0.469]$ at pick 1, and in FDN and MSH,
-where the pick-1 value is exceeded from pick 9 to 12 onward. The description we
-carry forward is therefore that normalized agreement declines over the first
-four or five picks, turns at pick 5 or 6, and rises at essentially every later
-step. These are
-descriptive statements about the fitted policy's predictions. Nothing here
-attributes the pattern to the pool encoder or to any other component, which would
-require an identifying comparison this design does not supply.
+Normalizing removes the mechanical part but keeps the shape. On every pack of
+every set, chance-normalized agreement declines over the first four or five
+picks, turns at pick 5 or 6 and then rises at almost every step. From the turn
+to the last non-forced pick it gains 0.125 to 0.401
+(Appendix~\ref{app:additional}). The shape is the same at every width: the
+normalized curves of any two widths have a Pearson correlation of at least
+0.996.
 
-\begin{figure}[tb]
-\centering
-\includegraphics[width=\textwidth]{figs/fig2_norm_by_pick.pdf}
-\caption{Chance-normalized agreement, $(\mathrm{acc}-b)/(1-b)$ with $b$ the mean
-of $1/n$ at that position, against pick within pack, by pack. Forced final picks
-are excluded because $b=1$ makes the statistic undefined. Top: the curve declines
-over the opening picks, turns at pick 5 or 6, shaded, and rises to the end of the
-pack. Bottom: the sign of every pick-to-pick change, classified by whether its
-95\% interval excludes zero. Bands and step classifications are 95\% percentile
-cluster bootstraps resampling drafts ($B=1000$), with the normalized statistic
-recomputed inside each resample and $b$ re-derived there. DraftFM $d=256$, all
-drafters, formats pooled.}
-\label{fig:norm-by-pick}
-\end{figure}
+Two more results concern position, and their figures are in
+Appendix~\ref{app:additional}. First, experienced drafters are harder to
+predict at the start of the draft. At the first pick their normalized
+agreement is lower by 0.028, 0.036 and 0.053 on BRO, FDN and MSH, and across
+most of pack 3 the gap cannot be told from zero. Second, the model is
+overconfident at every position, and less so as the draft goes on. Its mean
+confidence in its top card exceeds its agreement by 0.068 to 0.078 in pack 1
+and by 0.032 to 0.057 in pack 3.
 
-Two further positional results are reported in
-Appendix~\ref{app:additional-results} rather than here. Picks by experienced,
-high-win-rate drafters are harder to predict than the population, and that gap is
-concentrated at the very beginning of the draft, reaching $-2.8$, $-3.6$, and
-$-5.3$ normalized percentage points at the first pick on BRO, FDN, and MSH before
-becoming indistinguishable from zero across most of pack 3
-(Figure~\ref{fig:expert-gap}). Over the same span the model is overconfident
-everywhere and progressively less so, with mean top-label confidence exceeding
-top-1 agreement by 0.068 to 0.078 in pack 1 and by 0.032 to 0.057 in pack 3
-(Figure~\ref{fig:calibration-by-position}).
+\subsection{Ablations}
+\label{sec:ablations}
+\label{sec:skill}
 
-The by-position shape is a property of the model family rather than of the
-selected width. Paired differences between widths on the normalized curve are
-small against a curve that spans 0.28 to 0.75, and the between-width Pearson
-correlation of the curves is at least 0.996, so the shape is width-invariant even
-where a level difference is resolvable. Those paired differences are bootstrapped
-directly, since all three widths scored identical pick populations.
+We remove parts of the model in two ways. First, we change the skill inputs
+of the trained model and nothing else. Second, we retrain the model with one
+part removed or replaced.
 
-\section{Prospective HOB Forecast}
-\label{sec:hob-forecast}
-
-\subsection{Forecast and Evaluation Timeline}
-\label{sec:hob-timeline}
-
-The release of a \emph{Magic: The Gathering} set occurs over several stages rather than on a single date. Wizards of the Coast begins by previewing individual cards through official articles and participating content creators. It then publishes a complete card image gallery before the set becomes widely available for play. This creates a short interval during which the complete public card list is available but no large-scale digital draft data yet exist.
-
-For \emph{Magic: The Gathering | The Hobbit} (HOB), the preview season began on July 18, 2026, and the complete card image gallery became available on July 31, 2026.\footnote{\url{https://magic.wizards.com/en/news/feature/where-to-find-the-hobbit-previews}} The set was first playable at pre-Prerelease events at Gen Con from July 30 through August 2. Local game store (LGS) Prerelease events began on August 7, HOB was scheduled to become available on MTG Arena on August 11, and its global tabletop release was scheduled for August 14.\footnote{\url{https://magic.wizards.com/en/news/feature/where-to-play-the-hobbit}} Table~\ref{tab:hob-release-timeline} summarizes this chronology. Date ranges are ordered first by their starting date and then by their ending date.
+\paragraph{Skill inputs.} The model reads two inputs that describe the
+drafter. We test how much the trained model relies on them, on the three sets
+released after it was frozen (Section~\ref{sec:outcome}). Each pick is scored
+with (1) the drafter's own values, (2) the values of another draft, assigned
+by one random permutation of the drafts, (3) the most common pair of the set
+and (4) both inputs set to the code for a missing value. Nothing else changes,
+so the four scores are paired pick by pick. Table~\ref{tab:skill} gives the
+change from (1).
 
 \begin{table}[tb]
 \centering
-\caption{Release chronology for \emph{Magic: The Gathering | The Hobbit}.}
-\label{tab:hob-release-timeline}
-\setlength{\tabcolsep}{9pt}
-\begin{tabular}{lll}
-\toprule
-Event & Start & End \\
-\midrule
-Official preview season & 2026-07-18 & 2026-07-31 \\
-Gen Con pre-Prerelease events & 2026-07-30 & 2026-08-02 \\
-Complete card image gallery & 2026-07-31 & 2026-07-31 \\
-Local game store Prerelease events & 2026-08-07 & 2026-08-13 \\
-MTG Arena release & 2026-08-11 & 2026-08-11 \\
-Global tabletop release & 2026-08-14 & 2026-08-14 \\
-\bottomrule
-\end{tabular}
+\caption{Change from scoring with the drafter's own skill inputs, on the sets
+released after the model was frozen. Permuted gives each draft the inputs of
+another draft. Most common gives every draft the set's most common pair.
+Missing sets both inputs to the code for a missing value. Agreement is in
+percentage points and log loss in nats per pick, each with its standard error
+in parentheses (drafts as clusters). First
+choice is the share of picks on which the model's highest-scoring card
+changes. Experienced drafters have a win-rate bucket of at least 0.55 and a
+games-played bucket of at least 100.}
+\label{tab:skill}
+{\small
+\setlength{\tabcolsep}{5pt}
+\input{data/v2/skill_table.tex}
+}
 \end{table}
 
-During this interval, Limited-focused content creators publish set reviews in which they evaluate the cards before acquiring substantial experience with the completed draft format. These reviews commonly assign ordinal letter grades, sometimes including plus and minus modifiers, grade ranges, or a separate ``build-around'' designation.\footnote{A build-around card may be weak in a typical deck but become valuable when the drafter obtains the appropriate supporting cards.} Because a review may be distributed across several videos or podcast episodes, we record both the first and last publication dates represented by each source. Table~\ref{tab:hob-expert-sources} records the HOB material available as of August 9, 2026. Sources are ordered by the left endpoint of their publication interval and then by the right endpoint.
+Another drafter's values or the most common pair lower agreement by
+\SkillTopOneDiffMin{} to \SkillTopOneDiffMax{} points on every set, and raise
+log loss by \SkillLogLossDiffMin{} to \SkillLogLossDiffMax{} nats per pick.
+The standard errors are at most \SkillTopOneSEMax{} points, so each drop is
+\SkillTopOneZMin{} to \SkillTopOneZMax{} standard errors from zero. The
+model's first choice changes on \SkillFirstChangeMin\% to
+\SkillFirstChangeMax\% of picks. That means the inputs do move the model's
+choices, but the moves nearly cancel in agreement. On experienced drafters
+the sign depends on the set: a loss on FRA (\SkillFraPermExpTopOne{} and
+\SkillFraConstExpTopOne{} points), a gain on HOB (\SkillHobPermExpTopOne{} and
+\SkillHobConstExpTopOne{}) and changes of at most 0.05 points on TRK.
+
+The other two conditions cost more on HOB and TRK, though not on FRA. The code
+for a missing value lowers agreement by \SkillHobMissTopOneDrop{} and
+\SkillTrkMissTopOneDrop{} points on HOB and TRK, and by
+\SkillFraMissTopOneDrop{} on FRA. The pair we use when the model recommends
+picks to a user, a \SkillServingWinRate{} win rate and \SkillServingGames{}
+games, lowers it by \SkillHobServingTopOneDrop{} and
+\SkillTrkServingTopOneDrop{} points, and by \SkillFraServingTopOneDrop{} on
+FRA. Real drafters seldom carry the missing code: the win-rate input is
+missing on 0.09\% to 0.15\% of picks, and the games input on none.
+
+In the example, the drafter has a 0.50 win rate and 100 games. With the most
+common pair of HOB, a 0.54 win rate and 100 games, Gollum's probability moves
+from 0.526 to 0.512, and Gollum stays first. Emptying the pool moved it by
+0.420.
+
+Thus the trained model relies very little on the skill inputs when they hold
+another drafter's values or the set's most common pair. This test measures
+only how much this model leans on the inputs. A model trained without them
+would adapt to their absence, and the retrained ablations below test that.
+
+\paragraph{Retrained ablations.}
+We retrain the model of Table~\ref{tab:width-top1} at $d=256$ with the recipe
+of Table~\ref{tab:fitting-recipe}, \AblRuns{} times in all: the full model with
+seeds 17, 18 and 19, and six changes to it with seed 17, two of them also with
+seed 18. Each run trains on the same \AblTrainPicks{} million picks of the 29
+development sets, and we score it on every pick of BRO, FDN and MSH. Every run
+stopped early, after \AblStepsMin{} to \AblStepsMax{} of at most
+\AblPlannedSteps{} steps. The runs trained on two Apple Silicon machines with
+the same software, which on the same seed gave the same losses, to four
+decimals, for 2,000 steps. Retrained with seed 17, the full model agrees with
+\AblBroTopOne\%, \AblFdnTopOne\% and \AblMshTopOne\% of the picks of BRO, FDN
+and MSH, within \AblVOneGapMax{} points of Table~\ref{tab:width-top1}.
+
+The six changes are as follows. (1) No text embedding drops the 384 text
+numbers from each card's input. (2) The subtype and keyword embedding maps the
+\AblTagEmbedColumns{} subtype and keyword slots to \AblTagEmbedDim{} learned
+numbers before the card encoder, the narrower embedding of
+Section~\ref{sec:network}. (3) No pool path leaves the scorer with the card
+and the context. (4) No elementwise product leaves the scorer input as
+$[e_i;p;h]$. (5) No skill inputs sets both skill inputs to the code for a
+missing value, in training and in scoring. (6) No context path leaves the
+scorer input as $[e_i;p;e_i\odot p]$. We compare each change with the full
+model of the same seed, on the same picks. Table~\ref{tab:ablations} gives the
+results.
 
 \begin{table}[tb]
 \centering
-\caption{Pre-Arena expert HOB set-review sources available as of August 9,
-2026.\,*Retrieved date; the source carries no publication date.}
+\caption{Retrained ablations on the three development sets. The first three
+rows are the full model, retrained with the recipe of
+Table~\ref{tab:fitting-recipe} and three seeds: agreement in percent and log
+loss in nats per pick. Every other row is the model retrained with one change
+and gives the change from the full model of the same seed, on the same picks,
+in points and nats. Mean is the unweighted mean of the three sets, and the
+last three columns are three-set means too. First pick is the first pick of
+each draft. Paired standard errors are at most \AblPairedSEMax{} points on a
+set (drafts as clusters).}
+\label{tab:ablations}
+{\small
+\setlength{\tabcolsep}{3pt}
+\input{data/v2/ablation_table.tex}
+}
+\end{table}
+
+The three seeds give the yardstick for the other rows. Across them, the full
+model's mean agreement spans \AblSeedSpreadMean{} points, and its agreement on
+a single set spans \AblSeedSpreadSetMin{} to \AblSeedSpreadSetMax{} points.
+First-pick agreement varies more, by \AblSeedSpreadFirstPickSetMin{} to
+\AblSeedSpreadFirstPickSetMax{} points on a set. The paired standard errors are
+much smaller, because they count only the sampling of picks, while a new seed
+also changes the trained weights. The two changes trained with both seeds show
+the same noise: their two differences are \AblTagEmbedSeedGap{} and
+\AblNoSkillSeedGap{} points apart. Thus a change that moves mean agreement by
+less than about half a point cannot be told from a new seed.
+
+The pool path matters most by far. Without it, mean agreement falls by
+\AblNoPoolTopOneDrop{} points to \AblNoPoolLevel\%. On every set, that is more
+than half of the model's lead over the uniform guess of
+Table~\ref{tab:width-top1}. The scorer then sees only the card and the
+context, so for a given context the model ranks the cards in one fixed order,
+as a pick order does. It learns that order fast: its validation agreement
+stopped improving after \AblNoPoolBestStep{} steps. At the first pick of a
+draft, where the pool is empty, the model without it is \AblNoPoolFirstPick{}
+points ahead on average.
+
+The text embedding comes second. Without it, mean agreement falls by
+\AblNoTextTopOneDrop{} points, and by \AblNoTextTopOneDropMax{} on BRO, while
+log loss rises by \AblNoTextLogLoss{} nats per pick. At the first pick,
+agreement falls by \AblNoTextFirstPickDrop{} points. Intuitively, the first
+pick turns on the strength of the card alone, and apart from its keywords the
+structured features do not say what a card does.
+
+Two more parts are each worth one to three times the seed spread, with a loss
+on every set. Without the context path, mean agreement falls by
+\AblNoContextTopOneDrop{} points. Of course, the model still knows the first
+pick of a draft, because the pool path returns its empty-pool vector there. The
+skill inputs, which this change also removes, are worth little on their own,
+as we show below. Thus the drop is mostly what the scorer gains from the
+position in the draft, the format and the shape of the set. Without the
+elementwise product, mean agreement falls by \AblNoProductTopOneDrop{} points.
+The hidden layers of the scorer can still form products of the card and the
+pool, so the drop is the value of handing them the product directly.
+
+The last two changes stay inside the seed spread. The subtype and keyword
+embedding changes mean agreement by \AblTagEmbedTopOne{} and
+\AblTagEmbedTwoTopOne{} points with the two seeds, \AblTagEmbedSeedMean{} on
+average, and raises log loss with both. That is what
+Section~\ref{sec:network} leads us to expect: the first layer of the card
+encoder already embeds the slots, and a separate embedding only confines their
+vectors to fewer dimensions. It saves \AblTagEmbedParamsSavedPct\% of the
+parameters and gains no accuracy. Without the skill inputs, mean agreement
+changes by \AblNoSkillTopOne{} and \AblNoSkillTwoTopOne{} points, and
+agreement on experienced drafters by \AblNoSkillExp{} and \AblNoSkillTwoExp{}
+points. As the test of the trained model found above, the model has little
+use for the skill inputs, whether it is trained with them or not.
+
+Thus the pool path and the text embedding are the parts the model cannot do
+without. The context path and the elementwise product add about a point each,
+and the separate embedding and the skill inputs change nothing we can measure.
+
+\section{Hobbit Forecast}
+\label{sec:hob-forecast}
+
+This section reports a forecast of \emph{Magic: The Gathering | The Hobbit}
+(HOB) made before the set could be drafted on MTG Arena, compares it with six
+expert set reviews and scores both on the picks drafters made.
+
+\subsection{Protocol}
+\label{sec:protocol}
+\label{sec:final-refit-protocol}
+
+A new set is previewed card by card over about two weeks, and then a gallery
+of every card is published, days before the set can be drafted on MTG Arena.
+For HOB the gallery was published on July 31, 2026, and the set reached Arena
+on August 11. In between, the full card list is public and almost no draft
+data exist. We made the forecast in that window.
+
+The forecast comes from a refit of the model on all 32 sets, at $d=256$ with
+the recipe of Table~\ref{tab:fitting-recipe}. The refit adds BRO, FDN and MSH
+to the training data, so we make no unseen-set claim for it on those sets.
+Its internal validation reaches 68.34\%. HOB enters only through its card
+records. No HOB card adds a vocabulary entry, and its one keyword without a
+slot, Mountaincycling, goes to the unmatched count.
+
+A ranking needs one fixed state of the draft. We score every HOB card as the
+first pick of the draft: Premier Draft, an empty pool, packs of 14 picks and
+the skill inputs at the thresholds that define experienced drafters, a 0.55
+win rate and 100 games. The scores then order the set. The ranking covers the
+193 card names of HOB: the 188 draftable cards and the five basic lands. To compare it with letter grades, we
+put a letter on each card by rank, with a fixed share of the set at each of
+13 rungs (Table~\ref{tab:letter-ladder}). For example, the A+ rung holds 2\%
+of the 193 names, which is the top 4 cards.
+
+\begin{table}[tb]
+\centering
+\caption{The 13-rung letter ladder. Each rung holds a fixed share of the set's
+cards, assigned by rank. The shares sum to 100.}
+\label{tab:letter-ladder}
+{\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lccccccccccccc}
+\toprule
+Grade & A+ & A & A$-$ & B+ & B & B$-$ & C+ & C & C$-$ & D+ & D & D$-$ & F \\
+\midrule
+Share (\%) & 2 & 3 & 5 & 8 & 12 & 12 & 13 & 15 & 12 & 8 & 5 & 3 & 2 \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+We published the ranking on August 9, 2026, about 36 hours before the set
+reached MTG Arena, together with the SHA-256 digest of every input and output
+(Appendix~\ref{app:record}). Thus every score and every letter was fixed
+before anyone could draft the set on Arena. Of course, people had already
+played with HOB cards at Gen Con and at Prerelease events. The forecast
+precedes the Arena drafts, which are where our data come from.
+
+\subsection{Creator Comparison}
+\label{sec:creators}
+
+In the same window, Limited content creators publish set reviews. A review
+grades each card before the reviewer has much experience with the format,
+usually with letters from A to F with plus and minus marks.
+Table~\ref{tab:hob-expert-sources} lists the six reviews available on August
+9, 2026.
+
+\begin{table}[tb]
+\centering
+\caption{The six HOB set reviews available on August 9, 2026. *Date retrieved,
+because the source carries no publication date.}
 \label{tab:hob-expert-sources}
 {\small
 \setlength{\tabcolsep}{3pt}
@@ -1384,7 +1246,7 @@ During this interval, Limited-focused content creators publish set reviews in wh
 \toprule
 Source & Rater or raters & Medium & Publication interval & Coverage \\
 \midrule
-Nizzahon Magic & Nizzahon & YouTube & 2026-07-31--2026-08-03 & Full set in six videos \\
+Nizzahon Magic & Nizzahon & YouTube & 2026-07-31 to 2026-08-03 & Full set in six videos \\
 \addlinespace
 Card Game Base & An\v{z}e Mlakar & Website & 2026-08-01 & Full draftable set (188 cards) \\
 \addlinespace
@@ -1392,242 +1254,96 @@ Draftsim & Andrew Quinn & Website & 2026-08-03 & Full draftable set (188 cards) 
 \addlinespace
 Limited Resources & Marshall Sutcliffe and Luis Scott-Vargas & Podcast & 2026-08-03 & Commons and uncommons \\
 \addlinespace
-Limited Level-Ups & Marc Anderson & YouTube and website & 2026-08-05 & Full draftable set (188 cards) \\
+Limited Level-Ups & Marc Anderson & YouTube and website & 2026-08-05 & 187 of the 188 draftable cards \\
 \addlinespace
-NicolaiBolas & NicolaiBolas & 17lands tier list (via patron link) & 2026-08-09* & Full draftable set (188 cards) \\
+NicolaiBolas & NicolaiBolas & 17Lands tier list & 2026-08-09* & Full draftable set (188 cards) \\
 \bottomrule
 \end{tabular}
 }
 \end{table}
 
-Nizzahon's six-part review covered multicolored and colorless cards followed by the five colors in WUBRG order. The series began on July 31 and concluded on August 3.\footnote{The interval is anchored by the original first and final videos. See \url{https://www.youtube.com/watch?v=s_B_p3sOg8c} and \url{https://www.youtube.com/watch?v=rRGwwbK3Tlo}.} Card Game Base published the earliest full-coverage written tier list, a single-author A-to-F grading of all 188 draftable non-basic cards by An\v{z}e Mlakar on August 1.\footnote{\url{https://cardgamebase.com/the-hobbit-draft-tier-list/}, \texttt{datePublished} 2026-08-01.} Draftsim's set review by Andrew Quinn, published August 3, graded the same 188-card universe on a 0--10 numeric scale;\footnote{\url{https://draftsim.com/mtg-hob-limited-set-review/}, \texttt{datePublished} 2026-08-03.} Limited Resources episode 865, published August 3, covered every HOB common and uncommon.\footnote{\url{https://lrcast.com/limited-resources-865-the-hobbit-set-review-commons-and-uncommons/}} Limited Level-Ups released a three-part video guide on August 5--6 with a companion tier list, maintained by co-host Marc Anderson, whose pre-Prerelease state (last updated 2026-08-05) grades the full 188-card universe.\footnote{\url{https://limitedlevelups.com/tier-list}; the list is served from a live endpoint and may change after release, so we preserve the snapshot retrieved on 2026-08-09 reflecting its 2026-08-05 state.} As of the August 9 cutoff, the Limited Resources feed contained no corresponding HOB rare-and-mythic episode.\footnote{The original publication feed checked at the cutoff was \url{https://lrcast.com/feed/}.} NicolaiBolas's full per-card tier list was transcribed on August 9 from his 17lands tier-list export and is included in the comparisons below; his file carries a retrieval date rather than a publication date, and republication permission for the complete grade table is still pending, so we report agreement statistics rather than his grades. If a source later provides separate ratings from multiple hosts, those ratings will be preserved separately. If the hosts publish a single consensus grade, the podcast will be treated as one forecast source.
+To compare sources we place all of them on the ladder of
+Table~\ref{tab:letter-ladder}. A letter maps to its rung, and a plus or a
+minus is a rung of its own. A source with numeric grades is cut by rank at the
+same shares, so no comparison depends on how one reviewer's scale of 0 to 10
+lines up with another's letters. The rank statistics use the raw numbers.
+Every statistic uses only the cards both sources grade, and
+Appendix~\ref{app:record} gives the rules for grade ranges, build-around marks
+and ungraded cards.
 
-The letter systems these creators use are informal but remarkably consistent conventions rather than ad hoc labels. Introducing the Limited Resources review, Luis Scott-Vargas described the scale as ``A through F with two subgrades,'' where the A's are ``the bombs and game-winners, cards that are good in many situations, especially when behind,'' the B's ``actively pull you towards their colors,'' the C's are playable and interchangeable---``they're the pawns of Limited''---the D's are cards ``you're unhappy to run,'' and the F's are ``basically just straight up unplayable''; the two subgrades mark sideboard cards and build-arounds, ``cards that by themselves don't do anything, but in the right deck, they can be your best card.''\footnote{Limited Resources episode 865, at approximately 00:11:16--00:13:26; quoted from the episode's automated transcript with punctuation regularized.} This shared vocabulary is what makes cross-creator comparison meaningful: every source in Table~\ref{tab:hob-expert-sources} publishes per-card ordinal evaluations on either this letter convention or an explicit numeric scale, and each was released before large-scale play of the completed format was possible.
-
-We use the interval between publication of the complete gallery and the August
-11 MTG Arena release to establish a verifiable pre-Arena forecast milestone.
-
-That milestone has been met. The forecast was generated at 2026-08-09T23:33:45Z
-and published at \url{https://github.com/brianward92/draftfm} under the annotated
-tag \texttt{draftfm-v1.0}, whose server-side tagger date is 2026-08-09T23:56:16Z,
-with the accompanying release published one second later. Both timestamps precede
-the scheduled August 11 MTG Arena release by roughly 36 hours.
-
-The published artifact contains scores, ranks, percentiles, and the frozen
-presentation grades for all 321 HOB expansion records, together with the manifest
-that identifies everything used to produce them.
-Table~\ref{tab:seal-artifact} gives the SHA-256 digest of each published file.
-The forecast was produced by checkpoint \texttt{9442f1de}\ldots\ under feature
-manifest \texttt{793b9db7}\ldots, trained at repository revision \texttt{7c113e1}
-and scored at revision \texttt{eb27b8c}; the manifest also records the card-list
-and printing-list digests and the full Scryfall source chain, and
-Appendix~\ref{app:reproducibility} reproduces that chain.
+We report four measures for each pair of sources. Two count rungs: (1) the
+\emph{exact match rate} is the share of cards with the same grade, and (2) the
+\emph{within-one rate} is the share with grades at most one rung apart. Two
+compare orderings: (3) the Spearman rank correlation and (4) Kendall's
+$\tau_b$, which counts the pairs of cards that the two sources order the same
+way against the pairs they order the opposite way, with a correction for ties.
+For scale, two independent sources graded on these shares would match exactly
+on 10.3\% of cards and within one rung on 30.1\%.
+Table~\ref{tab:creator-agreement} gives the measures for the 15 pairs of
+reviewers, and then for DraftFM against each reviewer.
 
 \begin{table}[tb]
 \centering
-\caption{Files in the published seal and their SHA-256 digests. Each file was
-re-downloaded from the published tag and re-hashed; every digest matched the
-value recorded at generation time.}
-\label{tab:seal-artifact}
-{\scriptsize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{L{0.30\textwidth}L{0.31\textwidth}L{0.30\textwidth}}
-\toprule
-File & SHA-256 & Contents \\
-\midrule
-\path{hob_p1p1_forecast.csv} &
-\texttt{a16c34767aa382e7\allowbreak 703f480207f84804\allowbreak 84e29ad22bbab214\allowbreak 2aa2195e9b9a94a9} &
-Rank, name, score, percentile, and grade for all 321 records \\
-\addlinespace
-\path{hob_p1p1_forecast.parquet} &
-\texttt{4c539b9cd78d669c\allowbreak 8b9d9b79745d8009\allowbreak f0fc65dc592cc600\allowbreak 7bbba91767e20e25} &
-The same table in columnar form \\
-\addlinespace
-\path{seal_manifest.json} &
-\texttt{f7832e79f918bd5b\allowbreak 0f04daf0c280a264\allowbreak 4941a78f7a74a4a1\allowbreak b7496924b9d7b553} &
-Conditioning, universe, ladder definition, and the full provenance chain \\
-\addlinespace
-\path{README.md} &
-\texttt{a6fa0399cb0be38f\allowbreak 0a9ebdd3495a53fc\allowbreak 2692e57f7e552b00\allowbreak bfdc00cb1d54e48c} &
-Plain-language description of the artifact and its limits \\
-\bottomrule
-\end{tabular}
-}
-\end{table}
-
-Two properties make the seal checkable rather than merely asserted. Scoring is
-CPU-only and reads no clock, hostname, or random number generator, and it was
-executed four times in total, twice under the committed scoring revision, with
-byte-identical CSV and Parquet output on every run. Independently of that, all
-four published files were downloaded again from the tag after publication and
-re-hashed, and each digest matched.
-
-The milestone is specifically a \emph{pre-Arena} forecast. It is not a
-claim that no person had previously played with HOB cards. Limited human play
-had already occurred at Gen Con and at local game store Prerelease events. The
-timestamps establish the narrower claim that the reported DraftFM ratings
-existed before HOB became available for large-scale drafting on MTG Arena.
-
-The prospective artifact does not use HOB draft outcomes from 17Lands and does
-not claim that DraftFM is more accurate than any expert reviewer. The
-out-of-sample outcome evaluation begins when 17Lands first publishes a
-sufficiently complete HOB draft dataset. We will freeze that dataset by
-retrieval time and cryptographic hash and publish a follow-on note comparing the
-sealed DraftFM predictions head-to-head with the pre-Arena expert forecasts.
-Every forecast will be evaluated on the same set of matched cards and against
-the same realized HOB outcomes. The follow-on comparison will be reported
-regardless of which forecast performs best.
-
-\subsection{Comparison with Content Creators}
-\label{sec:creator-comparison}
-
-As the model is intended to be a pick predictor, we obtain an abstract card rating by scoring every card under the fixed P1P1 conditions defined above. The raw numerical score, rank, and percentile constitute the statistical forecast. A score-to-letter mapping, frozen before examining the HOB comparisons, is included only as a presentation layer that makes the model output readable alongside the content creators' grades.
-
-The deployment conditioning that defines those P1P1 conditions, and the
-score-to-letter rule that turns a score into a grade, are both stated in
-Section~\ref{sec:final-refit-protocol} and were frozen before any comparison
-statistic was computed.
-
-Comparing sources requires one common scale. Every source is placed on the same
-13-level letter ladder used for DraftFM's own grades, running A+, A, A$-$, B+,
-B, B$-$, C+, C, C$-$, D+, D, D$-$, and F. Sources that already publish letters
-map directly onto it, and a plus or a minus is simply its own level rather than a
-decoration on the letter beside it. A source that publishes a numeric scale is
-converted by rank: its cards are ordered by their published numbers and cut at
-the same fixed band percentages that produce DraftFM's letters
-(Table~\ref{tab:letter-ladder}), so no comparison depends on how one reviewer's
-0-to-10 scale happens to line up with another's letters. Where a source publishes
-a numeric score, rank statistics use the raw numbers rather than the letters
-derived from them, which avoids discarding resolution the source actually
-provided.
-
-Two mechanical consequences of that conversion should be read with the
-step-based statistics. DraftFM's own letters are apportioned to the frozen
-percentages by largest remainder, while a numeric source is cut at the
-cumulative band boundaries. The target percentages are identical, but the two
-rules can realize a given band with one more or one fewer card. Separately, a
-coarse integer scale cannot always realize the bands at all: Draftsim's review
-puts 47 of its 188 cards on the single grade 4, a quarter of the set and wider
-than any band, which leaves its C+ and D$-$ bands holding no cards. Draftsim's
-exact-match and within-one-step rates are therefore coarse projections of a
-scale with fewer distinguishable levels than the ladder has rungs. The rank
-statistics use the raw numbers and are unaffected by both points.
-
-Three rules govern awkward grades, and all three were fixed before any statistic
-was computed. A grade written as a range or a pair contributes its primary grade
-only. A separate build-around or sideboard designation is recorded with the card
-but is not used in any statistic, because it describes a condition for playing
-the card rather than a position in the ordering.\footnote{This rule is why
-Limited Level-Ups, whose tier list covers the full 188-card draftable set,
-contributes $n=187$ to every pair it appears in. It designates one card, The
-Black Arrow, ``SB'' for sideboard-only, with no ordinal grade beside it, so that
-card carries no position in its ordering and is dropped. The Black Arrow is an
-uncommon, so it also falls inside the 120 commons and uncommons Limited
-Resources covers, which is why that particular pair is computed on 119 shared
-cards rather than 120.} A card a source did not grade is
-missing, not bad: it is dropped from every pair involving that source and is
-never imputed, and in particular an ungraded rare is never treated as a low
-grade. Sources differ in coverage, most visibly where a review covers commons and
-uncommons but not rares and mythics, so every statistic is computed on the cards
-the two sources share and the number of shared cards is reported with it.
-
-On that common footing we report five quantities for each pair of sources,
-ordered from the most directly interpretable to the least. First, the
-\emph{exact match rate}: the share of shared cards on which the two sources
-assign the identical grade. Second, the \emph{within-one-step rate}: the share on
-which they are identical or one rung apart, so that B+ against B counts as
-agreement and B+ against B$-$ does not. Third, the \emph{rank correlation}: how
-closely the two orderings track one another overall, computed as the
-tie-corrected Spearman coefficient. Fourth, a \emph{rank agreement} coefficient
-that counts the pairs of cards the two sources order the same way against the
-pairs they order oppositely, with a correction for the many ties letter grades
-produce.\footnote{Kendall's $\tau_b$.} Fifth, \emph{top-10 overlap}: the number
-of cards appearing in both sources' top ten. Because letters tie heavily at the
-top, a source's top ten is taken as every card at or above the grade of its tenth
-card, which can hold more than ten cards; the reported figure is the size of the
-intersection.
-
-These are measures of agreement among pre-Arena forecasts. None of them is a
-measure of predictive accuracy, and none can become one before HOB outcome data
-exist.
-
-Table~\ref{tab:creator-agreement} reports these quantities for every pair of
-human sources, and then for DraftFM against each of them. The DraftFM rows were
-computed only after the forecast was sealed and published, so no comparison
-statistic could have influenced the model output.
-
-\begin{table}[tb]
-\centering
-\caption{Pairwise agreement among the pre-Arena forecasts, human and model, on
-the common 13-level ladder. Statistics use only the cards a pair shares, and $n$
-is that count. Rows are ordered by exact match rate within each block; the lower
-block holds the sealed DraftFM forecast against each human source. Two notes on
-construction. The sealed letters were banded over all 193 HOB card names, basic
-lands included, and all five basics landed in D, so on the shared 188-card
-comparison set DraftFM's D band holds 5 cards, 2.7\% against the 5\% the band
-targets; that is an artifact of banding a universe wider than the comparison
-set, not a defect in the forecast. And a source's top ten is inclusive of every
-card tied with its tenth, so the intersected sets are not all the same size:
-DraftFM is the only tie-free source and contributes exactly ten cards, while the
-creators' inclusive sets run as large as 27, for Limited Resources. The overlap
-column is not a measure of selectivity.}
+\caption{Pairwise comparison of the forecasts made before play, human and
+model, on the 13-rung ladder. Each statistic uses only the cards a pair
+shares, and $n$ is that count. Rows are ordered by exact match rate within
+each block. The lower block compares the DraftFM ranking with each review.}
 \label{tab:creator-agreement}
 {\small
 \setlength{\tabcolsep}{6pt}
-\begin{tabular}{L{0.375\textwidth}rrrrrr}
+\begin{tabular}{L{0.375\textwidth}rrrrr}
 \toprule
-Pair & $n$ & Exact & Within one & Spearman & Rank agr. & Top-10 \\
+Pair & $n$ & Exact & Within one & Spearman & Kendall $\tau_b$ \\
 \midrule
-Limited Resources vs.\ Nizzahon Magic & 120 & 0.308 & 0.683 & 0.583 & 0.497 & 8 \\
-Card Game Base vs.\ NicolaiBolas & 188 & 0.303 & 0.723 & 0.748 & 0.631 & 11 \\
-Card Game Base vs.\ Nizzahon Magic & 188 & 0.303 & 0.569 & 0.684 & 0.577 & 12 \\
-Card Game Base vs.\ Limited Level-Ups & 187 & 0.294 & 0.668 & 0.785 & 0.667 & 10 \\
-Draftsim vs.\ Limited Resources & 120 & 0.283 & 0.617 & 0.610 & 0.501 & 14 \\
-Limited Resources vs.\ NicolaiBolas & 120 & 0.275 & 0.675 & 0.570 & 0.472 & 14 \\
-Card Game Base vs.\ Draftsim & 188 & 0.271 & 0.575 & 0.675 & 0.565 & 10 \\
-Card Game Base vs.\ Limited Resources & 120 & 0.250 & 0.642 & 0.494 & 0.409 & 8 \\
-Limited Level-Ups vs.\ Limited Resources & 119 & 0.244 & 0.605 & 0.536 & 0.430 & 8 \\
-Draftsim vs.\ Limited Level-Ups & 187 & 0.241 & 0.599 & 0.678 & 0.555 & 5 \\
-Limited Level-Ups vs.\ Nizzahon Magic & 187 & 0.235 & 0.578 & 0.664 & 0.554 & 8 \\
-Draftsim vs.\ NicolaiBolas & 188 & 0.234 & 0.628 & 0.693 & 0.594 & 7 \\
-NicolaiBolas vs.\ Nizzahon Magic & 188 & 0.234 & 0.606 & 0.744 & 0.623 & 9 \\
-Limited Level-Ups vs.\ NicolaiBolas & 187 & 0.198 & 0.620 & 0.641 & 0.535 & 8 \\
-Draftsim vs.\ Nizzahon Magic & 188 & 0.175 & 0.569 & 0.698 & 0.590 & 7 \\
+Limited Resources vs.\ Nizzahon Magic & 120 & 0.308 & 0.683 & 0.583 & 0.497 \\
+Card Game Base vs.\ NicolaiBolas & 188 & 0.303 & 0.723 & 0.748 & 0.631 \\
+Card Game Base vs.\ Nizzahon Magic & 188 & 0.303 & 0.569 & 0.684 & 0.577 \\
+Card Game Base vs.\ Limited Level-Ups & 187 & 0.294 & 0.668 & 0.785 & 0.667 \\
+Draftsim vs.\ Limited Resources & 120 & 0.283 & 0.617 & 0.610 & 0.501 \\
+Limited Resources vs.\ NicolaiBolas & 120 & 0.275 & 0.675 & 0.570 & 0.472 \\
+Card Game Base vs.\ Draftsim & 188 & 0.271 & 0.574 & 0.675 & 0.565 \\
+Card Game Base vs.\ Limited Resources & 120 & 0.250 & 0.642 & 0.494 & 0.409 \\
+Limited Level-Ups vs.\ Limited Resources & 119 & 0.244 & 0.605 & 0.536 & 0.430 \\
+Draftsim vs.\ Limited Level-Ups & 187 & 0.241 & 0.599 & 0.678 & 0.555 \\
+Limited Level-Ups vs.\ Nizzahon Magic & 187 & 0.235 & 0.578 & 0.664 & 0.554 \\
+Draftsim vs.\ NicolaiBolas & 188 & 0.234 & 0.628 & 0.693 & 0.594 \\
+NicolaiBolas vs.\ Nizzahon Magic & 188 & 0.234 & 0.606 & 0.744 & 0.623 \\
+Limited Level-Ups vs.\ NicolaiBolas & 187 & 0.198 & 0.620 & 0.641 & 0.535 \\
+Draftsim vs.\ Nizzahon Magic & 188 & 0.176 & 0.569 & 0.698 & 0.590 \\
 \midrule
-DraftFM vs.\ Nizzahon Magic & 188 & 0.261 & 0.532 & 0.635 & 0.495 & 6 \\
-Card Game Base vs.\ DraftFM & 188 & 0.186 & 0.415 & 0.437 & 0.320 & 7 \\
-DraftFM vs.\ Draftsim & 188 & 0.181 & 0.484 & 0.581 & 0.439 & 5 \\
-DraftFM vs.\ NicolaiBolas & 188 & 0.175 & 0.479 & 0.596 & 0.446 & 3 \\
-DraftFM vs.\ Limited Resources & 120 & 0.150 & 0.583 & 0.594 & 0.461 & 6 \\
-DraftFM vs.\ Limited Level-Ups & 187 & 0.118 & 0.455 & 0.399 & 0.289 & 3 \\
+DraftFM vs.\ Nizzahon Magic & 188 & 0.261 & 0.532 & 0.635 & 0.495 \\
+DraftFM vs.\ Card Game Base & 188 & 0.186 & 0.415 & 0.437 & 0.320 \\
+DraftFM vs.\ Draftsim & 188 & 0.181 & 0.484 & 0.581 & 0.439 \\
+DraftFM vs.\ NicolaiBolas & 188 & 0.176 & 0.479 & 0.596 & 0.446 \\
+DraftFM vs.\ Limited Resources & 120 & 0.150 & 0.583 & 0.594 & 0.461 \\
+DraftFM vs.\ Limited Level-Ups & 187 & 0.118 & 0.455 & 0.399 & 0.289 \\
 \bottomrule
 \end{tabular}
 }
 \end{table}
 
-The spread in that table is the context DraftFM will be read against. No two
-human reviewers assign the same grade to even a third of the cards they both
-covered, and the best-agreeing pair matches exactly on 30.8\% of shared cards.
-Allowing one rung of slack raises agreement to between 0.57 and 0.72, and the
-ordering statistics sit between 0.49 and 0.79 for rank correlation and between
-0.41 and 0.67 for rank agreement. Expert forecasts of a new Limited format
-disagree substantially with one another before the format is played, which is the
-baseline any single forecast, including ours, should be judged against.
+The reviewers disagree a lot with one another. No pair of reviews gives the
+same grade to as many as a third of their shared cards: exact matches run
+from 17.6\% to 30.8\%, and within-one rates from 56.9\% to 72.3\%. Their rank
+correlations run from 0.494 to 0.785. That spread is the baseline against
+which any one forecast, ours included, should be read.
 
-Against that baseline, DraftFM sits inside the human spread on the ordering
-measures and outside it on the step measures. Its rank agreement with four of the
-six creators falls within the range the creators span with one another, though
-toward the lower part of it, and it agrees most with Nizzahon Magic at 0.495. No
-DraftFM pair exceeds the creator maximum on any of the five statistics. The
-clearest separation is the within-one-step rate, where five of the six DraftFM
-pairs fall below the lowest value any creator pair reaches: when DraftFM and a
-creator disagree, the disagreement tends to land farther down the ladder than
-creators' disagreements land from each other. These remain measures of agreement
-among forecasts, and none of them says which forecast is right.
-
-In the follow-on paper, once 17Lands data are available, DraftFM can be evaluated in its natural pick-prediction domain. To compare it with a content creator, we induce a static pick policy from that creator's letter grades. The policy selects a card with the highest grade in the observed pack. If $N$ cards share the highest grade and the human drafter selects one of them, the creator policy receives $1/N$ expected agreement for that pick. Equivalently, the policy chooses uniformly among all tied highest-grade cards.
-
-This rule can be applied to any pick for which the creator graded every candidate. DraftFM, by contrast, is context-dependent and receives features describing the pool drafted so far. We therefore hypothesize that static creator policies will lose agreement relative to DraftFM after P1P1 because they cannot observe color commitment, card synergy, or the existing pool. P1P1 and later-pick results will be reported separately. We treat this comparison as a stylized horse race. The creator grades were published as general card evaluations, not as fully context-dependent draft policies.
+DraftFM correlates with the reviewers less than they correlate with one
+another. Five of the reviews grade the full set of 188 cards, apart from one
+card that Limited Level-Ups leaves ungraded. On the full set, DraftFM's rank
+correlations with those five run from 0.399 to 0.635, against 0.641 to 0.785
+for the ten pairs of them. Its within-one rates run from 41.5\% to 53.2\%,
+against 56.9\% to 72.3\%. That means DraftFM is more often two or more rungs
+from a review than two reviews are from each other. The gap is clearest on
+the 68 rares and mythics. There each of the five reviews correlates less with
+DraftFM than with any of the other four. DraftFM's correlations run from 0.616
+to 0.734, against 0.699 to 0.886 for the ten pairs of reviews. On
+the 120 commons and uncommons, which all six reviews grade, the gap is
+smaller. DraftFM's rank correlations with the reviews run from 0.385 to 0.594,
+against 0.494 to 0.685 for the 15 pairs of reviews, and its correlation with
+Limited Resources lies inside the range of that review's correlations with
+the other five. None of them measures accuracy. Section~\ref{sec:outcome}
+does.
 
 \subsection{Five Cards the Model Likes}
 \label{sec:five-cards}
@@ -1650,13 +1366,13 @@ This rule can be applied to any pick for which the creator graded every candidat
 \hobcard{smaug_the_magnificent.jpg}{4}{Smaug the Magnificent}{4.313}{A+}\hspace{0.04\textwidth}
 \hobcard{dain_ironfoot.jpg}{5}{D\'ain Ironfoot}{4.116}{A}
 
-\caption{The five highest-rated HOB cards in the sealed DraftFM forecast. Scores
-are the model's raw P1P1 scores under the frozen conditioning of
-Section~\ref{sec:final-refit-protocol}, and grades come from the fixed
-percentile bands of Table~\ref{tab:letter-ladder}. Both are taken from the sealed
-artifact and were fixed before the set was playable on MTG Arena. Card images are
-copyright Wizards of the Coast and are reproduced here at reduced size for
-scholarly commentary; images are served by Scryfall.}
+\caption{The five highest-ranked HOB cards in the published DraftFM ranking.
+Scores are the model's scores for each card as the first pick of the draft,
+under the conditions of Section~\ref{sec:final-refit-protocol}, and grades
+are the rungs of Table~\ref{tab:letter-ladder}. Both were published before
+the set could be drafted on MTG Arena. Card images are copyright Wizards of
+the Coast and are reproduced at reduced size for scholarly commentary. The
+images are served by Scryfall.}
 \label{fig:hob-top-five}
 \end{figure}
 
@@ -1666,39 +1382,137 @@ deck, the draw-two will occur often enough. Gollum is a great two-drop that
 gives great value. And finally ranks 3 through 5 suggest red will be very
 strong and this combination of rares in a sealed pool would be excellent.
 
+
+\subsection{Outcome}
+\label{sec:outcome}
+
+The model was frozen on August 9, 2026. Three sets have been released since:
+HOB, FRA and TRK. We score the frozen model, with no refit, on every Premier
+Draft pick in the 17Lands file of each set (Table~\ref{tab:outcome}).
+
+\begin{table}[b]
+\centering
+\caption{The frozen model on the three sets released after it, every Premier
+Draft pick in the 17Lands file we downloaded for each set. Dates of play are
+in 2026. All entries after Picks are agreement in percent: on all picks, for a
+uniform guess on the same picks, on non-forced picks, and on the picks of
+experienced drafters (Section~\ref{sec:design}).}
+\label{tab:outcome}
+{\small
+\setlength{\tabcolsep}{6pt}
+\input{data/v2/outcome_table.tex}
+}
+\end{table}
+
+The model predicts \OutHobTopOne\%, \OutFraTopOne\% and \OutTrkTopOne\% of the
+picks, against \OutUniformMax\% for a uniform guess. All three lie inside the
+range of the development sets, \DevTopOneMin\% to \DevTopOneMax\%. Of course,
+the two are not measured the same way: the frozen model was fit on all 32
+sets, and here it is scored on Premier Draft only. Nonetheless, the sets that
+the model could not have seen look like the sets we withheld.
+
+Agreement also falls as a set ages. Counting weeks from the first day of play,
+it falls from 58.3\% in the first week to 55.4\% in the third on HOB, from
+55.6\% to 50.8\% over five weeks on FRA and from 56.6\% to 55.1\% over four
+weeks on TRK. In contrast, on the five most recent sets the model trained on,
+it rises by 1.1 to 2.0 points from the first week to the second. The three
+files cover 19, 34 and 26 days of play. Over the first 19 days of each, the
+model predicts 57.3\%, 54.1\% and 56.1\% of the picks, in the same order as
+over the full files.
+
+Once 17Lands published the HOB drafts, we scored the ranking and the reviews
+on the same opening packs. A ranking's \emph{first-pick agreement} is the share of
+opening packs in which the drafter took the card that the ranking puts highest
+among the cards in the pack. If $k$ cards tie for the top, the pack scores
+$1/k$ when the drafter took one of them. Table~\ref{tab:first-pick} gives it
+for DraftFM and the five reviews that grade the full set, on \FpDrafts{}
+opening packs of all drafters and \FpExpDrafts{} of experienced drafters.
+These are the opening packs without The Black Arrow, which Limited Level-Ups
+leaves ungraded. Limited Resources grades only commons and uncommons, so it
+has no score.
+
+\begin{table}[tb]
+\centering
+\caption{First-pick agreement (\%) on the opening packs of HOB. A lead is
+DraftFM minus the review in points, with its 95\% interval from 2,000 resamples
+of drafts.}
+\label{tab:first-pick}
+{\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{lrrrr}
+\toprule
+& \multicolumn{2}{c}{Experienced drafters} & \multicolumn{2}{c}{All drafters} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Forecast & Agreement & DraftFM lead & Agreement & DraftFM lead \\
+\midrule
+DraftFM & \FpExpDraftfm & & \FpAllDraftfm & \\
+Limited Level-Ups & \FpExpLlu & \FpExpLluDelta{} [\FpExpLluDeltaLo, \FpExpLluDeltaHi] & \FpAllLlu & \FpAllLluDelta{} [\FpAllLluDeltaLo, \FpAllLluDeltaHi] \\
+NicolaiBolas & \FpExpNicolai & \FpExpNicolaiDelta{} [\FpExpNicolaiDeltaLo, \FpExpNicolaiDeltaHi] & \FpAllNicolai & \FpAllNicolaiDelta{} [\FpAllNicolaiDeltaLo, \FpAllNicolaiDeltaHi] \\
+Nizzahon Magic & \FpExpNizzahon & \FpExpNizzahonDelta{} [\FpExpNizzahonDeltaLo, \FpExpNizzahonDeltaHi] & \FpAllNizzahon & \FpAllNizzahonDelta{} [\FpAllNizzahonDeltaLo, \FpAllNizzahonDeltaHi] \\
+Card Game Base & \FpExpCgb & \FpExpCgbDelta{} [\FpExpCgbDeltaLo, \FpExpCgbDeltaHi] & \FpAllCgb & \FpAllCgbDelta{} [\FpAllCgbDeltaLo, \FpAllCgbDeltaHi] \\
+Draftsim & \FpExpDraftsim & \FpExpDraftsimDelta{} [\FpExpDraftsimDeltaLo, \FpExpDraftsimDeltaHi] & \FpAllDraftsim & \FpAllDraftsimDelta{} [\FpAllDraftsimDeltaLo, \FpAllDraftsimDeltaHi] \\
+Uniform guess & \FpExpUniform & & \FpAllUniform & \\
+\midrule
+Opening packs & \FpExpDrafts & & \FpDrafts & \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+Among all drafters DraftFM is first, at \FpAllDraftfm\%. It leads the five
+reviews by \FpAllLluDelta{} to \FpAllDraftsimDelta{} points, and the 95\%
+interval of every lead lies above zero. Among experienced drafters, the
+condition the ranking was made for, Limited Level-Ups is first at
+\FpExpLlu\%, \FpExpLluLead{} points ahead of DraftFM (95\% interval
+\FpExpLluLeadLo{} to \FpExpLluLeadHi{}). There DraftFM is level with
+NicolaiBolas and Nizzahon Magic, as the intervals of its leads over them
+include zero, and ahead of Card Game Base and Draftsim. Thus a ranking made
+from card records alone, by a model that never saw the set, beat all five
+full-set reviews among all drafters, and one of them beat it among
+experienced drafters.
+
+After the opening pick, a fixed ranking loses ground, because the pool
+matters. On the later non-forced picks of HOB, the model, given the drafter's
+pool, agrees with 53.2\% of the picks of all drafters and 52.0\% of
+experienced drafters. Limited Level-Ups, used as a fixed ranking, agrees with
+31.2\% and 33.1\% \citep{ward2026hobrev}.
+
+Let us return to the example. Read as a fixed ranking, the published forecast
+puts Lake-town Lookout first in this pack, at rank 104 of 193, and Gollum,
+Silent Slinker fourth, at rank 147, so it would miss the pick. With the pool
+emptied, the model orders the nine cards almost as the ranking does, with a
+rank correlation of 0.98. Given the drafter's four black cards, it puts Gollum
+first. One pick proves nothing, but it shows where the model's advantage on
+later picks comes from.
+
 \section{Conclusion}
 \label{sec:conclusion}
 
-DraftFM demonstrates that a single feature-based policy, fitted across many
-draft environments, predicts human draft choices in whole expansions that
-contributed nothing to its training. On three expansions withheld in their
-entirety, one 1.6-million-parameter network reaches 50.8\%, 60.4\%, and
-56.7\% top-1 agreement, and the positional structure of that agreement
-reproduces and sharpens the pattern first reported for single-set models:
-raw agreement is governed by pack geometry, and once chance is removed the
-curve declines over the opening picks, turns at pick 5 or 6, and rises at
-essentially every later step. The model is uniformly overconfident, less so
-as drafts progress, and the picks of expert drafters are hardest to predict
-exactly where a set review matters most, at the first pick of the draft.
+We built DraftFM, a pick model that reads each card only through its printed
+record. Trained on 149 million human picks from 29 sets, it predicts 50.8\%,
+60.4\% and 56.7\% of the picks in three sets withheld in full, against 22\% to
+23\% for a uniform guess. On BRO, a model that also reads card images and the
+set's own usage statistics predicts 4.6 points more, and one with images but
+no statistics 5.2 points less.
 
-The second contribution is procedural. The HOB forecast was scored under
-frozen conditions, exported byte-identically, hashed, and published with its
-complete provenance chain roughly 36 hours before the set became draftable
-on MTG Arena. Against six independent pre-release reviewers, the sealed
-ranking agrees with each of them roughly as much as reviewers agree with one
-another on most measures, sitting toward the lower part of that range and
-never above it, and its near-misses land farther down the grade ladder than
-theirs do. The paper claims no predictive accuracy for the forecast. Before
-outcome data exist, agreement among forecasts is all that can be measured,
-and it is reported as exactly that.
+Before The Hobbit reached MTG Arena, the model's ranking of its cards
+correlated with the five reviews that grade the full set less than those
+reviews correlated with one another. Nonetheless, once the set was drafted,
+the ranking named the card taken in \FpAllDraftfm\% of opening packs, ahead of
+all five among all drafters. Among experienced drafters, one review led it by
+\FpExpLluLead{} points. Frozen since August 9, 2026, the model has predicted
+\OutHobTopOne\%, \OutFraTopOne\% and \OutTrkTopOne\% of the picks in the three
+sets released after it. Retrained with parts removed, it loses
+\AblNoPoolTopOneDrop{} points of agreement without the pool of cards already
+taken and \AblNoTextTopOneDrop{} without the text embedding, but nothing we can
+measure without the two inputs that describe the drafter.
 
-The commitment stands regardless of outcome. When 17Lands publishes a
-sufficiently complete HOB draft dataset, we will freeze it by retrieval time
-and cryptographic hash and report the evaluation of every pre-Arena
-forecast, ours and the reviewers', on the same matched cards and the same
-realized outcomes. Day zero is not a corner case; it is the permanent
-condition of any model deployed into an environment that keeps inventing
-new pieces. Drafting merely makes it measurable.
+Of course, a model that reads only card records cannot know what drafters
+learn about a set once they play it. On each of the three later sets,
+agreement falls as the weeks of play go by, while on the sets the model
+trained on it rises after the first week. A companion paper
+\citep{ward2026oos} will measure that gap, ask how much of it one week of
+picks can close and give a forecast for the next set.
 
 \section*{Acknowledgments}
 
@@ -1714,83 +1528,262 @@ alone. \emph{Magic: The Gathering} and its card images are property of
 Wizards of the Coast LLC; this independent research is not affiliated with
 or endorsed by Wizards of the Coast.
 
+\smallskip\noindent I thank Timo Bertram for his detailed comments on the first version of this paper. They led to the related work section, the comparison table, the test of the skill inputs and the ablations.
+
 \medskip
 \noindent I would also like to thank my wife, Sara, who has supported me on every
 journey in life, no matter how big or small.
 
+
+\clearpage
 \appendix
 
-\section{Public Artifact and Reproducibility Record}
-\label{app:reproducibility}
+\section{Data Details}
+\label{app:data}
 
-The sealed forecast, its manifest, and a plain-language README are published at
-\url{https://github.com/brianward92/draftfm} under the annotated tag
-\texttt{draftfm-v1.0}, whose server-side tagger date is 2026-08-09T23:56:16Z,
-with the accompanying release published one second later. The manifest, SHA-256
-\texttt{f7832e79}\ldots, is the authoritative reproducibility record: it carries
-the complete hash chain from the raw Scryfall bulk snapshot through the processed
-card tables, the feature manifest, the model checkpoint, the training and scoring
-code revisions, and the digests of both output files, together with the
-conditioning, the letter-ladder definition, and the determinism records. Readers
-who want to verify any link in that chain should read the published manifest
-rather than this appendix, which prints only the digests the paper itself cites:
-raw Scryfall snapshot \texttt{4a60c20e}\ldots, feature manifest
-\texttt{793b9db7}\ldots, model checkpoint \texttt{9442f1de}\ldots, and the
-manifest above. Table~\ref{tab:seal-artifact} gives the published files and their
-full digests.
+\paragraph{17Lands files.} We downloaded the draft file of each set and format
+from the public bulk-data store of 17Lands, once per file, and kept each file
+with a content hash. Four sets have no Traditional Draft file (AFR, MID, MSH
+and VOW), so the 60 files are 32 Premier Draft files and 28 Traditional Draft
+files. With the formats combined, a set holds 5.31 million picks on average
+(median 4.84 million), from 1.07 million in the smallest set to 10.60 million
+in the largest.
 
-The pipeline runs in seven stages: acquire the 17Lands draft files and a dated
-Scryfall snapshot and freeze their hashes; curate the wide source files into one
-canonical columnar schema; build the frozen card feature table and its manifest,
-holding out from vocabulary fitting any set the experiment must not see; shard
-the picks into memory-mapped training stores; fit; evaluate under the versioned
-protocol; and export and seal. Software versions were Python 3.12.13, PyTorch
-2.12.1, and ONNX Runtime 1.28.0, with the frozen sentence encoder run once in a
-separate environment on PyTorch 2.13.0 and sentence-transformers 5.7.0. Training
-and development evaluation used an Apple Silicon GPU; export and forecast scoring
-are CPU-only.
+\paragraph{Storage.} A raw file is a wide table, with one pack column and one
+pool column for every card in the file's vocabulary. The other columns changed
+names over the years, so we map equivalent fields to one schema and insert
+typed nulls where a field did not yet exist. We store the tables as compressed
+Parquet and record the card taken as its index in the file's card vocabulary.
+None of these steps changes the pack, the pool or the pick.
 
-Two checks support the seal. Serving artifacts exported from the selected
-checkpoint were compared against the training forward path on real held-out
-picks: the largest absolute discrepancy was $3.6\times10^{-6}$, and the two
-agreed on the recommended card for all 1,536 picks checked, so the reported
-forecast is a property of the fitted model and not of a serving path that
-drifted from it. Separately, forecast scoring reads no clock, hostname, or random
-number generator; it was executed four times in total, twice under the committed
-scoring revision, and produced byte-identical CSV and Parquet output on every
-run. After publication all four files were downloaded again from the tag and
-re-hashed, and every digest matched.
+\paragraph{Scryfall records.} From the English records of the Scryfall
+snapshot we build three tables, with one row per printing, one per card face
+and one per set. Table~\ref{tab:scryfall-fields} lists the fields we use.
 
-\section{Additional Results}
-\label{app:additional-results}
+\begin{table}[htb]
+\centering
+\caption{Scryfall fields used to match names and to build card features.}
+\label{tab:scryfall-fields}
+\begin{tabular}{L{0.18\textwidth}L{0.20\textwidth}L{0.52\textwidth}}
+\toprule
+Record & Field group & Fields \\
+\midrule
+Card printing & Identity resolution & Scryfall identifier, name, set code,
+digital status \\
+\addlinespace
+Card printing & Card features & Mana cost, mana value, colors, color identity \\
+\addlinespace
+Card printing & Card features & Rarity, type line, rules text, keywords, layout \\
+\addlinespace
+Card printing & Card features & Power, toughness, loyalty \\
+\addlinespace
+Card face & Card features & Face index, name, mana cost, type line, rules
+text, colors, power, toughness, loyalty \\
+\addlinespace
+Set & Printing selection & Set code, release date \\
+\bottomrule
+\end{tabular}
+\end{table}
 
-\subsection{Complete Development Results}
-\label{app:full-dev-tables}
+\paragraph{Name matching.} We normalize the 17Lands name and look it up first
+among full card names, then among the front-face names of multi-face cards,
+then among their back-face names, because 17Lands names a few bonus-sheet
+cards by the back face alone. Among the printings that match, we take one from
+the same set first, and after that we prefer (1) a paper printing over one
+released only on MTG Arena, (2) the latest release date and (3) the lowest
+Scryfall identifier, in that order. If any name has no match, processing stops
+and lists every unmatched name.
 
-Table~\ref{app:res-all} gives every measure the rebuild protocol defines, for
-every width, on all three development sets, under both forced-pick policies, with
-formats pooled. Section~\ref{sec:whole-expansion-results} reports the top-1
-column for all drafters; the remaining columns are reported here without further
-commentary. Calibration error in particular is reported plainly: it is a
-diagnostic of the model's stated confidence, it was not part of the width
-decision, and no claim in this paper rests on it.
+\section{Evaluation Details}
+\label{app:evaluation}
 
-The expert slice does not change which width leads. Across all four measures,
-both pick policies, every set, and each format taken separately, the best-scoring
-width under the expert slice is the same as under all drafters in 70 of 72 cells;
-the two exceptions are log loss on BRO Traditional Draft, where the two smaller
-widths exchange places. Expert-slice and per-format values accompany the artifact
-data.
+\paragraph{Population.} A withheld set has no meaning for the split of drafts
+into training and validation, so every row of its files is scored.
+
+\paragraph{Ties.} The target rank counts an exact tie in score with the card
+taken as agreement. This rule and the plain argmax can differ only on exact
+floating-point ties, and we count those cases as a check.
+
+\paragraph{Forced picks with two copies.} Because two copies of one card count
+as one choice, a pack can be forced before its physical cards run out. In FDN,
+whose packs are 14 picks long, 1,312 of the 452,845 picks at pick 13 (0.29\%)
+offer two copies of one card and so count as forced.
+
+\paragraph{Draft key.} The stored data carry the picks but not the original
+draft identifier, so we derive a draft key. The picks of one draft are
+contiguous and strictly increasing in pack and pick number, and we start a new
+draft when that key fails to increase or when the stored hash of the draft
+identifier changes. Neither rule can split one draft in two. Two adjacent
+drafts merge only if the pick key increases across their boundary and they also
+collide in a 1000-way hash, which we expect fewer than once per file, against
+13,000 to 133,000 drafts per file. It affects only the width of an interval.
+
+\paragraph{Bootstrap.} Every interval is a 95\% percentile bootstrap with the
+draft as the resampling unit and 1,000 resamples at a fixed seed, except the
+leads of Table~\ref{tab:first-pick}, which use 2,000. Each
+resample draws $n$ drafts with replacement from the $n$ drafts and recomputes
+the statistic, and the 2.5th and 97.5th percentiles form the interval. All
+measures share the same resamples. Chance-normalized statistics are
+recomputed inside each resample. Calibration error keeps its bin edges fixed
+at their full-sample values, which is the only approximation, and it does not
+affect the point estimate.
+
+\paragraph{Independence.} Resampling whole drafts captures any dependence
+within a draft. We then assume independence across drafts, and two kinds of
+dependence remain: (1) one player plays many drafts, and the public data carry
+no player identity, and (2) tracked drafters sometimes share a table. Both
+would, if anything, widen the intervals. At a single pack and pick each draft
+contributes one pick, and the draft bootstrap coincides with the binomial
+interval.
+
+\section{Forecast Record}
+\label{app:record}
+
+\paragraph{Publication.} The ranking, its manifest and a short description are
+published under the tag \texttt{draftfm-v1.0} of
+\url{https://github.com/brianward92/draftfm}. The ranking was generated at
+2026-08-09T23:33:45Z, and the tag was created at 2026-08-09T23:56:16Z.
+Table~\ref{tab:seal-artifact} lists the published files and their digests.
+Table~\ref{tab:hob-release-timeline} gives the release calendar of HOB. The
+written evaluation protocol of Section~\ref{sec:design} is the tag
+\texttt{eval-protocol-rebuild-v1} of \url{https://github.com/brianward92/mtga}.
 
 \begin{table}[tb]
 \centering
-\caption{Complete development results, all drafters, Premier and Traditional
-Draft pooled. Top-1 and top-3 are percentages; the mean is the unweighted
-three-set summary. Point estimates are shown. The 95\% percentile
-cluster-bootstrap intervals resampling drafts ($B=1000$) have half-widths of at
-most $\pm0.09$ percentage points on top-1, $\pm0.07$ on top-3, $\pm0.002$ nats on
-log loss, and $\pm0.0008$ on calibration error; complete intervals accompany the
-artifact data.}
+\caption{Published files of the HOB ranking and their SHA-256 digests.}
+\label{tab:seal-artifact}
+{\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{L{0.30\textwidth}L{0.31\textwidth}L{0.30\textwidth}}
+\toprule
+File & SHA-256 & Contents \\
+\midrule
+\path{hob_p1p1_forecast.csv} &
+\texttt{a16c34767aa382e7\allowbreak 703f480207f84804\allowbreak 84e29ad22bbab214\allowbreak 2aa2195e9b9a94a9} &
+Rank, name, score, percentile and grade for the 193 card names (321 printings) \\
+\addlinespace
+\path{hob_p1p1_forecast.parquet} &
+\texttt{4c539b9cd78d669c\allowbreak 8b9d9b79745d8009\allowbreak f0fc65dc592cc600\allowbreak 7bbba91767e20e25} &
+The same table in columnar form \\
+\addlinespace
+\path{seal_manifest.json} &
+\texttt{f7832e79f918bd5b\allowbreak 0f04daf0c280a264\allowbreak 4941a78f7a74a4a1\allowbreak b7496924b9d7b553} &
+Conditioning, card list, letter ladder and the digests of every input \\
+\addlinespace
+\path{README.md} &
+\texttt{a6fa0399cb0be38f\allowbreak 0a9ebdd3495a53fc\allowbreak 2692e57f7e552b00\allowbreak bfdc00cb1d54e48c} &
+Plain-language description of the artifact and its limits \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\begin{table}[tb]
+\centering
+\caption{Release chronology of \emph{Magic: The Gathering | The Hobbit}.}
+\label{tab:hob-release-timeline}
+\setlength{\tabcolsep}{9pt}
+\begin{tabular}{lll}
+\toprule
+Event & Start & End \\
+\midrule
+Official preview season & 2026-07-18 & 2026-07-31 \\
+Gen Con pre-Prerelease events & 2026-07-30 & 2026-08-02 \\
+Complete card image gallery & 2026-07-31 & 2026-07-31 \\
+Local game store Prerelease events & 2026-08-07 & 2026-08-13 \\
+MTG Arena release & 2026-08-11 & 2026-08-11 \\
+Global tabletop release & 2026-08-14 & 2026-08-14 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Inputs.} The manifest records every input of the ranking: the
+digest of the Scryfall snapshot
+(\texttt{4a60c20e800c5d55\allowbreak d2459e8edc19355b\allowbreak
+ee794873fc84d653\allowbreak 999a145fe9ac130f}), the feature manifest
+(\texttt{793b9db7}\ldots), the model checkpoint (\texttt{9442f1de}\ldots), the
+code revisions, the conditioning and the letter ladder. The model was trained
+in 2 hours and 42 minutes, and internal validation reached its best agreement
+at step 34,000. The subtype vocabulary fills all 128 of its slots and the
+keyword vocabulary 145 of its 166. Rebuilding the vocabularies with the HOB
+cards visible gives a byte-identical feature manifest, so no HOB card adds an
+entry.
+
+\paragraph{Checks.} The serving export and the training forward path agreed on
+the recommended card for all 1,536 held-out picks checked. Scoring reads no
+clock and no random number generator, and four runs gave byte-identical
+output. After publication, every file was downloaded again from the tag, and
+every digest matched.
+
+\paragraph{Grade rules.} Three rules for awkward grades were fixed before any
+statistic was computed. (1) A grade written as a range or a pair counts as its
+first grade. (2) A build-around or sideboard mark is recorded and not used,
+because it says when to play a card and does not place it in an order.
+Limited Level-Ups marks one card, The Black Arrow, as sideboard-only with no
+grade, so its pairs have 187 cards. (3) A card a source did not grade is
+missing and is never imputed. Thus pairs with Limited Resources, which grades
+the 120 commons and uncommons, have at most 120 cards, and the other pairs
+have 187 or 188. DraftFM's letters fill the rung shares by largest remainder,
+while a numeric source is cut at the cumulative shares, so a rung can differ
+by one card between the two rules. DraftFM's letters were assigned over all
+193 names, basic lands included, and all five basic lands fell in D. Thus
+among the 188 draftable cards its D rung holds 5 cards, 2.7\% against the 5\%
+the rung targets. A coarse numeric scale cannot always fill
+the rungs: Draftsim puts 47 of its 188 cards on the single grade 4, which
+leaves its C+ and D$-$ rungs empty.
+
+\paragraph{Review sources.} The record behind
+Table~\ref{tab:hob-expert-sources}, with the state of each source on August 9,
+2026:
+\begin{itemize}
+\item Nizzahon Magic. A six-part video review, July 31 to August 3,
+\url{https://www.youtube.com/watch?v=s_B_p3sOg8c} to
+\url{https://www.youtube.com/watch?v=rRGwwbK3Tlo}.
+\item Card Game Base. A tier list of all 188 draftable non-basic cards by
+An\v{z}e Mlakar, published August 1,
+\url{https://cardgamebase.com/the-hobbit-draft-tier-list/}.
+\item Draftsim. A set review by Andrew Quinn that grades the same 188 cards
+from 0 to 10, published August 3,
+\url{https://draftsim.com/mtg-hob-limited-set-review/}.
+\item Limited Resources. Episode 865, published August 3, covers every common
+and uncommon,
+\url{https://lrcast.com/limited-resources-865-the-hobbit-set-review-commons-and-uncommons/}.
+On August 9 the show had published no episode on the rares and mythics.
+\item Limited Level-Ups. A three-part video guide released August 5 and 6,
+with a tier list by Marc Anderson, \url{https://limitedlevelups.com/tier-list}.
+We keep the list as retrieved on August 9, last updated August 5.
+\item NicolaiBolas. A complete tier list, transcribed on August 9 from its
+17Lands tier-list export. It carries no publication date.
+\end{itemize}
+
+\paragraph{Letter convention.} Introducing the Limited Resources review, Luis
+Scott-Vargas described the scale as ``A through F with two subgrades.'' The
+A's are ``the bombs and game-winners, cards that are good in many situations,
+especially when behind.'' The B's ``actively pull you towards their colors.''
+The C's are playable and interchangeable: ``they're the pawns of Limited.'' The
+D's are cards ``you're unhappy to run,'' and the F's are ``basically just
+straight up unplayable.'' The two subgrades mark sideboard cards and
+build-arounds, ``cards that by themselves don't do anything, but in the right
+deck, they can be your best card.'' The quotation is from episode 865, at about
+11 to 13 minutes, with punctuation regularized.
+
+\section{Additional Results}
+\label{app:additional}
+
+Table~\ref{app:res-all} gives all four measures for every width on the three
+withheld sets, over all picks and over non-forced picks, with formats pooled.
+Section~\ref{sec:results} reads its top-1 column. Calibration error is a check
+on the model's stated confidence, and it played no part in the choice of
+width.
+
+\begin{table}[htb]
+\centering
+\caption{All measures on the three withheld sets, all drafters, Premier and
+Traditional Draft pooled. Top-1 and top-3 are percentages, log loss is in nats,
+and ECE (expected calibration error) is the calibration error of
+Section~\ref{sec:design}. The mean is unweighted. The 95\% intervals
+have half-widths of at most 0.09 points on top-1, 0.07 on top-3, 0.002 nats on
+log loss and 0.0008 on calibration error.}
 \label{app:res-all}
 {\small
 \setlength{\tabcolsep}{8pt}
@@ -1834,39 +1827,70 @@ Mean & All picks & 128 & 55.83 & 87.50 & 1.1642 & 0.0505 \\
 }
 \end{table}
 
-\subsection{Positional Behavior}
-\label{app:positional}
+The other measures separate the widths as little as agreement does. Over all
+picks on any one set, top-3 agreement differs across widths by at most 0.33
+points and log loss by at most 0.018 nats. The largest width has the lowest
+calibration error on every set.
 
-Two figures support sentences in
-Section~\ref{sec:by-position-results}: Figure~\ref{fig:expert-gap} the expert
-gap and Figure~\ref{fig:calibration-by-position} the calibration behavior. Each
-caption states what its figure shows and the prose is not repeated here.
+Experienced drafters do not change which width leads. Across the four measures,
+both pick sets, the three sets and each format taken separately, the best width
+on experienced drafters is the same as on all drafters in every case but two.
+Both are log loss on BRO Traditional Draft, where the two smaller widths trade
+places.
+
+\paragraph{Shape of the normalized curves.} Figure~\ref{fig:norm-by-pick}
+plots chance-normalized agreement by pick within each pack, the curves that
+Section~\ref{sec:position} summarizes. On eight of the nine curves the turn at
+pick 5 or 6 is also the lowest point. The exception is BRO pack 3, whose
+minimum is at pick 9 (0.345, against 0.351 at pick 5 and 0.350 at pick 6).
+Measured from the true minima, the gains to the last non-forced pick run from
+$+0.130$ to $+0.401$.
+
+The rise brings seven of the nine packs back above their opening level. It
+does so in BRO pack 3, where pick 14 reaches 0.476 $[0.470,0.481]$ against
+0.465 $[0.462,0.469]$ at pick 1, and in all six packs of FDN and MSH, where the
+pick-1 value is passed from pick 9 to 12 onward. In BRO packs 1 and 2 it does
+not: pack 1 never returns to its pick-1 value, and the final pick of pack 2
+clears that value by only 0.0005, far inside the intervals.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{figs/fig2_norm_by_pick.pdf}
+\caption{Chance-normalized agreement \eqref{eq:chance-normalized} by pick within
+pack, one curve per pack. Forced picks are left out. Top: the curves decline
+over the opening picks, turn at pick 5 or 6 (shaded) and rise to the end of the
+pack. Bottom: the sign of every pick-to-pick change, by whether its 95\%
+interval excludes zero. Each bootstrap resample recomputes $b$ and the
+normalized statistic. DraftFM $d=256$, all drafters, formats pooled.}
+\label{fig:norm-by-pick}
+\end{figure}
+
+Figures~\ref{fig:expert-gap} and~\ref{fig:calibration-by-position} support the
+last results of Section~\ref{sec:position}.
 
 \begin{figure}[tb]
 \centering
 \includegraphics[width=0.86\textwidth]{figs/fig5_expert_gap.pdf}
-\caption{Expert minus all-drafters difference across the draft, in
-chance-normalized agreement (percentage points) and mean log loss (nats).
-Experts are a win-rate bucket of at least 0.55 and a games-played bucket of at
-least 100, per Section~\ref{sec:evaluation-measures}. Negative values mean expert
-picks are harder to predict. The difference is largest at the first pick of the
-draft and is no longer distinguishable from zero across most of pack 3. Bands are
-95\% paired cluster-bootstrap intervals on the difference, resampling drafts
-($B=1000$), with expert and all-drafter statistics recomputed within the same
-resample.}
+\caption{Experienced drafters minus all drafters across the draft, in
+chance-normalized agreement (percentage points, top) and log loss (nats,
+bottom). Experienced drafters (experts in the plot) have a win-rate bucket of
+at least 0.55 and a games-played bucket of at least 100. A negative agreement
+gap or a positive log-loss gap means their picks are harder to predict. The gap
+is largest at the first pick of the draft and cannot be told from zero across
+most of pack 3. Bands are 95\% paired bootstrap intervals on the difference,
+with both statistics recomputed in the same resample of drafts.}
 \label{fig:expert-gap}
 \end{figure}
 
 \begin{figure}[tb]
 \centering
 \includegraphics[width=0.86\textwidth]{figs/fig6_calibration_by_position.pdf}
-\caption{Mean top-label confidence against top-1 agreement by draft position,
-non-forced picks, DraftFM $d=256$, all drafters. The vertical gap is the model's
-overconfidence. The annotated per-pack calibration error, 15 equal-mass bins,
-coincides with that gap to within 0.0004, so the model is overconfident in every
-bin rather than mixing over- and under-confidence. Overconfidence falls from pack
-1 to pack 3 in all three sets. Bands are 95\% percentile cluster-bootstrap
-intervals resampling drafts ($B=1000$).}
+\caption{Mean confidence of the model in its top card against agreement,
+by draft position. Non-forced picks, DraftFM $d=256$, all drafters. The vertical
+gap is the model's overconfidence. The calibration error printed for each pack
+equals that gap to within 0.0004, so the model is overconfident in every bin.
+Overconfidence falls from pack 1 to pack 3 in all three sets. Bands are 95\%
+bootstrap intervals that resample drafts.}
 \label{fig:calibration-by-position}
 \end{figure}
 
@@ -1874,12 +1898,6 @@ intervals resampling drafts ($B=1000$).}
 % figure or table is set among the references.
 \clearpage
 
-\renewcommand{\bibsection}{%
-  \section*{References}%
-  \drafttodo{Brian prose pass. The bibliography carries the cited literature.
-  Footnotes that identify data, code, endpoints, or creator sources deliberately
-  remain footnotes, and the artifact links live in
-  Appendix~\ref{app:reproducibility}.}}
 
 \bibliographystyle{plainnat}
 \bibliography{references}

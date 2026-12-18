@@ -1,0 +1,99 @@
+{
+  "script": "scripts/build_draftfm_v2.py",
+  "script_sha256": "7f5aaa607119f67cfec20f64d4536f5ce06ad9e9d48de7137a6730f20d76cc92",
+  "inputs_sha256": {
+    "docs/results/ablations_20261213/arms/baseline.json": "1dad6db726ed63b9272209b0800b241f5bbb608e390fcf30a5ce30f7f3648187",
+    "docs/results/ablations_20261213/arms/baseline_seed18.json": "33b6bfae52b3cca9d873d6f1539cf72211534db1eced127381d19d22d7faa3f8",
+    "docs/results/ablations_20261213/arms/baseline_seed19.json": "dd4ffcfed479d5a19b42ddc025c931653158a224684daf0ec07701bba199e83a",
+    "docs/results/ablations_20261213/arms/no_context.json": "c433b593967c7466c3292b3ca11dcf825b8ed2fa3cd6d8c51a55c45ae2a921fd",
+    "docs/results/ablations_20261213/arms/no_interaction.json": "da63b8890aa614662f13f05727a0047ab91eb2fa8347706d943b580fb58ef5df",
+    "docs/results/ablations_20261213/arms/no_pool.json": "b88884ef8d926ab542cfa712b00d413497f25c65df512b37411fb73a86d2d031",
+    "docs/results/ablations_20261213/arms/no_skill.json": "61feefb180d5ef33c18c8f23e0e335e701d4d3c3a8e595254c55583e92c6bb25",
+    "docs/results/ablations_20261213/arms/no_skill_seed18.json": "74b088d39e33218fa1f32b76921b2c84d795ea16502253f71173d0670975c98a",
+    "docs/results/ablations_20261213/arms/no_text.json": "fe2e2b116d75ff4d3b5f0722dd8fcbefcb59bfefb9631466be384d40db7f6675",
+    "docs/results/ablations_20261213/arms/tag_embed_32.json": "c9f2adcc0f0b607dd64de022d233eeeb5501feaf608ec9471edfd26b9f566cb8",
+    "docs/results/ablations_20261213/arms/tag_embed_32_seed18.json": "b75608a7021a5934aad0e983ef895394c1efb3a5aa9eb66dfb78ff5053a953c3",
+    "docs/results/ablations_20261213/metrics.csv": "6ce71c8a0317bb9dbdb70e538b90255e34f675507234ed3d36b085467201d1b6",
+    "docs/results/ablations_20261213/paired.csv": "bdba3520832e3b8a000bb54e41431e5b6d800afa1d0367caeeeab243fce4baca",
+    "docs/results/by_week_20261213/summary.json": "7849fda1a3efef776c92fc47707ba47e300bf18d008fe9cf158e3833d6595fe8",
+    "docs/results/by_week_20261213/top1_by_week.csv": "efda29c62ae577e6c7de2ee22a95cf72109e8307138a01439de18228ad881337",
+    "docs/results/fra_model_20261212/metrics.csv": "a2496bab14b99721855a7cd3cb908a4086b069b3b52aea2392b4f6d428176f3a",
+    "docs/results/fra_model_20261212/summary.json": "45930ef1572f936e7212803b233d8acc2f2044faefce783483dc5d8683aade26",
+    "docs/results/hob_model_20260927/metrics.csv": "9336ce1201fe77c08c5e13ac1683332576b69a9e2f09c42a98764f8b0f4947ac",
+    "docs/results/hob_model_20260927/summary.json": "ccb124d81a65c0c95e17d8f564f38f255e2b7413fe44f1360e74932f2a657379",
+    "docs/results/hob_oos_20260920/forecast_summary.json": "3ac3f1449e7098bb82e2b320a628ae1a8ec52d416540351c9a13d8b2abfa84f4",
+    "docs/results/hob_oos_20260920/headline.csv": "927efb8b84d6075d63dd01b97df30c5bc47ecdac8cfeaaec7bb06bf669b94562",
+    "docs/results/hob_oos_20260920/shared_p1p1.csv": "ec765e87456726e20e29cc91553c4f10222aad3cbce8215823fa8b69d6952db0",
+    "docs/results/skill_knockout_20261213/first_choice_changes.csv": "bf67e458dec5020216a33e8ef448da3bc5fa45ff323022beceaa7a7d77e0e8e2",
+    "docs/results/skill_knockout_20261213/results.csv": "ad67ad1a2afff1d9f7775101360641ee1b2314bcc983cb05835bc766203fa0b8",
+    "docs/results/skill_knockout_20261213/summary.json": "355c319f831ae9cf95c141a1cabf1467c699ea6a1e04f00d7c1e5d9dd3172203",
+    "docs/results/trk_model_20261212/metrics.csv": "b22c7d0651576a54a3b5c8967a5c8644a17e42f128d2760eda66a47e081a8193",
+    "docs/results/trk_model_20261212/summary.json": "0b497badf1e3e5798c7b5872eeb8702b8081a367b556e56030c0c0d5556321b4"
+  },
+  "knockout_layout": "eval_skill_knockout",
+  "checkpoint_sha256": "9442f1deb45bbe697270b016b73676fc38c31597756014728e3daa729afc7fc5",
+  "constants": {
+    "development_top1": {
+      "values": {
+        "BRO": 50.83,
+        "FDN": 60.37,
+        "MSH": 56.67
+      },
+      "source": "paper/draftfm.tex v1, Table tab:width-top1, column d=256"
+    }
+  },
+  "first_pick_order": {
+    "experienced": [
+      "limited_level_ups",
+      "draftfm",
+      "nicolai_bola",
+      "nizzahon",
+      "cardgamebase",
+      "draftsim_review"
+    ],
+    "all_players": [
+      "draftfm",
+      "limited_level_ups",
+      "nizzahon",
+      "nicolai_bola",
+      "cardgamebase",
+      "draftsim_review"
+    ]
+  },
+  "by_week": {
+    "set": "FRA",
+    "first_full_week": 2,
+    "first_full_top1": 0.5323030652229525,
+    "last_full_week": 4,
+    "last_full_top1": 0.5102102341005489,
+    "partial_weeks": [
+      1,
+      5
+    ]
+  },
+  "ablations": {
+    "checkpoint_sha256": {
+      "baseline": "7e496cbb6bff976af067bb13d536b686862a78fea337af9f4a584a7200eac993",
+      "baseline_seed18": "5fc7004ef853d6a413d7b52bd296b3f62f99ad3c17ea3b77bb4ce76af0496b5f",
+      "baseline_seed19": "83a47965a985324bb612ffd3cf79aa9ead0a7c9df2cbe70afe13646eeac82f74",
+      "no_text": "5feca37e74e76afeac4ce0c4067f8de716458f1e71eb134812c02c03c09a3779",
+      "tag_embed_32": "3c3d78b6c5028c3cf9285d68d1f1f241ac32cbcfd31a061ea9e43c30fc23e062",
+      "tag_embed_32_seed18": "840e98840099ccb6b00d6cfc19ced40f5fb155caef3a09a2425992a2008634eb",
+      "no_pool": "a40c4a280bfa84ab43ef59c452afa068987581483f372b2edccf4565ece6a555",
+      "no_interaction": "88c329d0b076dacf34b6a3ac316545e4570759f65444ef241b4ddc50000e7f76",
+      "no_skill": "3a35956c080955f8d71a00cea4a167c85a8e5a909153f3cbe64093cfc3460cf6",
+      "no_skill_seed18": "a24b7fc88ea087eaefeed2dbc9a34b352a11cd01da2d4be519478e55fbc8cc52",
+      "no_context": "86e290cad456a30b6509bf48da81a25d4833d36c76aad56470d57ee2b2bd2fdd"
+    },
+    "still_training": []
+  },
+  "outputs_sha256": {
+    "ablation_table.csv": "dc70d7354af2c8e7a2ed86efbdc14bb514bcbc8cf4b3c6d9b04a576c0a5ab768",
+    "ablation_table.tex": "6c53e525be1ec06633e8de547b2df7312d8c2ea4686f22611db870b16057165b",
+    "numbers.tex": "3f156a64d3c7736c1e4b8080944c5dd784cf5b60e1ec9391789ecc77a208ba83",
+    "outcome_table.csv": "0cdc42022f9ea95d2afadb39ceb000cec5d6775d021ac98f7174955ccf9e76c3",
+    "outcome_table.tex": "89ba3e1dfffa616d199d40f044ddcb2b6fd6f4f62071c25edb3bf21193064fe9",
+    "skill_table.csv": "7e11a58cd8d26d700589938bbe5f432486f7ebd0abbe71947e1ade2cf5e2b1f7",
+    "skill_table.tex": "96df3f23db4a77011d238a89c9f0c2c55f799b52f9fc39344bcf297a5f641feb"
+  }
+}

@@ -1,4 +1,4 @@
-\begin{thebibliography}{15}
+\begin{thebibliography}{19}
 \providecommand{\natexlab}[1]{#1}
 \providecommand{\url}[1]{\texttt{#1}}
 \expandafter\ifx\csname urlstyle\endcsname\relax
@@ -17,17 +17,19 @@ Timo Bertram.
 Timo Bertram, Johannes F{\"u}rnkranz, and Martin M{\"u}ller.
 \newblock Predicting human card selection in {Magic: The Gathering} with
   contextual preference ranking.
-\newblock arXiv:2105.11864, 2021.
-\newblock URL \url{https://arxiv.org/abs/2105.11864}.
+\newblock In \emph{2021 IEEE Conference on Games (CoG)}, pages 1--8, 2021.
+\newblock \doi{10.1109/CoG52621.2021.9619134}.
+\newblock arXiv:2105.11864.
 
 \bibitem[Bertram et~al.(2024{\natexlab{a}})Bertram, F{\"u}rnkranz, and
   M{\"u}ller]{bertram2024a}
 Timo Bertram, Johannes F{\"u}rnkranz, and Martin M{\"u}ller.
-\newblock Learning with generalised card representations for {Magic: The
-  Gathering}.
-\newblock In \emph{Proceedings of the {IEEE} Conference on Games ({CoG})},
+\newblock Learning with generalised card representations for ``{Magic: The
+  Gathering}''.
+\newblock In \emph{2024 IEEE Conference on Games (CoG)}, pages 1--8,
   2024{\natexlab{a}}.
-\newblock URL \url{https://arxiv.org/abs/2407.05879}.
+\newblock \doi{10.1109/CoG60054.2024.10645602}.
+\newblock arXiv:2407.05879.
 
 \bibitem[Bertram et~al.(2024{\natexlab{b}})Bertram, F{\"u}rnkranz, and
   M{\"u}ller]{bertram2024b}
@@ -35,6 +37,15 @@ Timo Bertram, Johannes F{\"u}rnkranz, and Martin M{\"u}ller.
 \newblock Contrastive learning of preferences with a contextual {InfoNCE} loss.
 \newblock arXiv:2407.05898, 2024{\natexlab{b}}.
 \newblock URL \url{https://arxiv.org/abs/2407.05898}.
+
+\bibitem[Bertram et~al.(2026)Bertram, F{\"u}rnkranz, and
+  M{\"u}ller]{bertram2026}
+Timo Bertram, Johannes F{\"u}rnkranz, and Martin M{\"u}ller.
+\newblock Drafting {Magic: The Gathering} with high-dimensional card
+  embeddings.
+\newblock \emph{IEEE Transactions on Games}, 18\penalty0 (3):\penalty0
+  483--492, 2026.
+\newblock \doi{10.1109/TG.2025.3646029}.
 
 \bibitem[Bommasani et~al.(2021)]{bommasani2021}
 Rishi Bommasani et~al.
@@ -61,6 +72,14 @@ Philipp Czerner.
 \newblock \url{https://draftsim.com/ratings/}, 2026.
 \newblock Initial set ratings are hand-made by human experts.
 
+\bibitem[Kowalski and Miernik(2020)]{kowalski2020}
+Jakub Kowalski and Rados{\l}aw Miernik.
+\newblock Evolutionary approach to collectible arena deckbuilding using active
+  card game genes.
+\newblock In \emph{2020 IEEE Congress on Evolutionary Computation (CEC)}, pages
+  1--8, 2020.
+\newblock \doi{10.1109/CEC48606.2020.9185755}.
+
 \bibitem[Lee et~al.(2019)]{lee2019}
 Juho Lee et~al.
 \newblock Set transformer: A framework for attention-based
@@ -78,21 +97,38 @@ Daniel McFadden.
 \bibitem[Rigaux and Kashima(2026)]{rigaux2026}
 Tomas Rigaux and Hisashi Kashima.
 \newblock Predicting drafted deck strength for {Magic: the Gathering}.
-\newblock arXiv:2607.04782, 2026.
-\newblock URL \url{https://arxiv.org/abs/2607.04782}.
+\newblock In \emph{2026 IEEE Conference on Games (CoG)}, pages 1--4, 2026.
+\newblock \doi{10.1109/CoG67430.2026.11778840}.
+\newblock arXiv:2607.04782.
 
-\bibitem[Vaswani et~al.(2017)]{vaswani2017}
-Ashish Vaswani et~al.
-\newblock Attention is all you need.
-\newblock arXiv:1706.03762, 2017.
-\newblock URL \url{https://arxiv.org/abs/1706.03762}.
+\bibitem[Vieira et~al.(2023)Vieira, Tavares, and Chaimowicz]{vieira2023}
+Ronaldo e~Silva Vieira, Anderson~Rocha Tavares, and Luiz Chaimowicz.
+\newblock Exploring reinforcement learning approaches for drafting in
+  collectible card games.
+\newblock \emph{Entertainment Computing}, 44:\penalty0 100526, 2023.
+\newblock \doi{10.1016/j.entcom.2022.100526}.
 
-\bibitem[Ward et~al.(2021)Ward, Brooks, Troha, Mills, and Khakhalin]{ward2021}
-Henry~N. Ward, Daniel~J. Brooks, Dan Troha, Bobby Mills, and Arseny~S.
+\bibitem[Ward(2026)]{ward2026hobrev}
+Brian Ward.
+\newblock {DraftFM} out of sample: {The Hobbit} and a forecast for {Reality
+  Fracture}.
+\newblock Revised version, committed on December 12, 2026.
+  \url{https://github.com/brianward92/mtga/blob/43ce1c92dda2d5f87744a743947171782d8b0c18/paper/draftfm_followup.pdf},
+  2026.
+
+\bibitem[Ward(2027)]{ward2026oos}
+Brian Ward.
+\newblock {DraftFM} out of sample: Three expansions and a forecast for
+  {Nauctis}.
+\newblock Working paper, in preparation, 2027.
+
+\bibitem[Ward et~al.(2021)Ward, Mills, Brooks, Troha, and Khakhalin]{ward2021}
+Henry~N. Ward, Bobby Mills, Daniel~J. Brooks, Dan Troha, and Arseny~S.
   Khakhalin.
 \newblock {AI} solutions for drafting in {Magic: the Gathering}.
-\newblock arXiv:2009.00655, 2021.
-\newblock URL \url{https://arxiv.org/abs/2009.00655}.
+\newblock In \emph{2021 IEEE Conference on Games (CoG)}, pages 1--8, 2021.
+\newblock \doi{10.1109/CoG52621.2021.9619100}.
+\newblock arXiv:2009.00655.
 
 \bibitem[Xia et~al.(2023)Xia, Yang, Ruan, Xing, and Xu]{xia2023}
 Wannian Xia, Yiming Yang, Jingqing Ruan, Dengpeng Xing, and Bo~Xu.
@@ -100,12 +136,17 @@ Wannian Xia, Yiming Yang, Jingqing Ruan, Dengpeng Xing, and Bo~Xu.
   {Hearthstone}.
 \newblock In \emph{{ECAI} 2023 -- 26th European Conference on Artificial
   Intelligence}, pages 2720--2727, 2023.
-\newblock URL \url{https://doi.org/10.3233/FAIA230581}.
+\newblock \doi{10.3233/FAIA230581}.
 
-\bibitem[Xiao et~al.(2023)Xiao, Liu, Zhang, and Muennighoff]{xiao2023}
-Shitao Xiao, Zheng Liu, Peitian Zhang, and Niklas Muennighoff.
-\newblock {C-Pack}: Packaged resources to advance general {Chinese} embedding.
-\newblock arXiv:2309.07597, 2023.
-\newblock URL \url{https://arxiv.org/abs/2309.07597}.
+\bibitem[Xiao et~al.(2024)Xiao, Liu, Zhang, Muennighoff, Lian, and
+  Nie]{xiao2023}
+Shitao Xiao, Zheng Liu, Peitian Zhang, Niklas Muennighoff, Defu Lian, and
+  Jian-Yun Nie.
+\newblock {C-Pack}: Packed resources for general {Chinese} embeddings.
+\newblock In \emph{Proceedings of the 47th International ACM SIGIR Conference
+  on Research and Development in Information Retrieval}, pages 641--649. ACM,
+  2024.
+\newblock \doi{10.1145/3626772.3657878}.
+\newblock arXiv:2309.07597.
 
 \end{thebibliography}
