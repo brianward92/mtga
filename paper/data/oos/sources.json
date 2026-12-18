@@ -1,0 +1,225 @@
+{
+  "script": "scripts/build_oos_paper.py",
+  "script_sha256": "fe9f82208a1dab64e493a511fad2c950fdcb551aee568a0224455f1f96cd558b",
+  "evalproto_sha256": "bf3226e000f7095702510a0a184e7170fa60030b918ace56e6f120c53f0be1fb",
+  "model": "_foundation/v20260809_final_d256",
+  "checkpoint_sha256": "9442f1deb45bbe697270b016b73676fc38c31597756014728e3daa729afc7fc5",
+  "inputs": {
+    "$MTGA_DATA_ROOT/eval/FRA/PremierDraft/predictions.parquet": {
+      "role": "FRA per-pick predictions (private)",
+      "bytes": 60062852,
+      "sha256": "bdd320967ffc351e2786898f0c8526a657d99051a334a96f9033196d863030c7"
+    },
+    "$MTGA_DATA_ROOT/eval/TRK/PremierDraft/predictions.parquet": {
+      "role": "TRK per-pick predictions (private)",
+      "bytes": 27138238,
+      "sha256": "0cb7aa47e6955a3926914be45bf0a7be687bb9a4f6eb3ba22966d2a56ad5252e"
+    },
+    "data/forecast_20260919/hob/model/predictions.parquet": {
+      "role": "HOB per-pick predictions (private)",
+      "bytes": 31508465,
+      "sha256": "374075c073d20df4891525695878698f7a8fa8628f8a1ed1cc0b33c66a33a54e"
+    },
+    "data/forecast_20260919/inputs/seal_manifest.json": {
+      "role": "HOB ranking manifest (published with the ranking)",
+      "bytes": 6160,
+      "sha256": "f7832e79f918bd5b0f04daf0c280a2644941a78f7a74a4a1b7496924b9d7b553"
+    },
+    "docs/results/by_week_20261213/first_pick_by_week.csv": {
+      "role": "by-week first_pick_by_week",
+      "bytes": 5381,
+      "sha256": "dbf5029ce060decd91c6e12ef6487bcecc3e39dabdc2ff105e8cde84b221e853"
+    },
+    "docs/results/by_week_20261213/same_window.csv": {
+      "role": "by-week same_window",
+      "bytes": 705,
+      "sha256": "275250933e15b65068487ecdb242df59f2546b52abf523784075b0e97fe285bb"
+    },
+    "docs/results/by_week_20261213/summary.json": {
+      "role": "by-week record",
+      "bytes": 17225,
+      "sha256": "7849fda1a3efef776c92fc47707ba47e300bf18d008fe9cf158e3833d6595fe8"
+    },
+    "docs/results/by_week_20261213/top1_by_week.csv": {
+      "role": "by-week top1_by_week",
+      "bytes": 7164,
+      "sha256": "efda29c62ae577e6c7de2ee22a95cf72109e8307138a01439de18228ad881337"
+    },
+    "docs/results/first_pick_forecast_20261213/fra/cards.csv": {
+      "role": "FRA sealed first-pick card table",
+      "bytes": 67131,
+      "sha256": "0d719df355b52f841b2072011357db81c3a2efd089b84d5cc4a1cfa71f6932dd"
+    },
+    "docs/results/first_pick_forecast_20261213/fra/metrics.csv": {
+      "role": "FRA sealed first-pick metrics",
+      "bytes": 2014,
+      "sha256": "7367ba1a4f6d76e640ef93d42e207538f381301ea67896979b6621ee00581e07"
+    },
+    "docs/results/first_pick_forecast_20261213/fra/summary.json": {
+      "role": "FRA sealed first-pick record",
+      "bytes": 18820,
+      "sha256": "b8b3da29f1532e515e74d5fd06799a85f73ce273e4f6d0e3dd882f17a9e55753"
+    },
+    "docs/results/first_pick_forecast_20261213/hob/metrics.csv": {
+      "role": "HOB sealed first-pick metrics",
+      "bytes": 2904,
+      "sha256": "a10be6bcee46afe7d9859dfe9ccc87febd352ef9a9afa54dba560676525c897b"
+    },
+    "docs/results/first_pick_forecast_20261213/hob/summary.json": {
+      "role": "HOB sealed first-pick record",
+      "bytes": 13682,
+      "sha256": "2f7d302cef6abf9dbcc572345d1d43d19b23254330cbbff7bd3a9895c776b37d"
+    },
+    "docs/results/fra_model_20261212/by_position.csv": {
+      "role": "FRA top-1 by position",
+      "bytes": 73913,
+      "sha256": "97b6d843ea507ecbc689f582f050852539dc0fe64189a3a78292f06da470c790"
+    },
+    "docs/results/fra_model_20261212/metrics.csv": {
+      "role": "FRA headline metrics",
+      "bytes": 2212,
+      "sha256": "a2496bab14b99721855a7cd3cb908a4086b069b3b52aea2392b4f6d428176f3a"
+    },
+    "docs/results/fra_model_20261212/summary.json": {
+      "role": "FRA scoring record",
+      "bytes": 9323,
+      "sha256": "45930ef1572f936e7212803b233d8acc2f2044faefce783483dc5d8683aade26"
+    },
+    "docs/results/fra_model_20261212/traddraft/metrics.csv": {
+      "role": "FRA TradDraft metrics",
+      "bytes": 2189,
+      "sha256": "099e796ba893c95193a85dee9ada5cd1864ef11a05653ddf2a2b4a82643c3a33"
+    },
+    "docs/results/fra_model_20261212/traddraft/summary.json": {
+      "role": "FRA TradDraft scoring record",
+      "bytes": 9288,
+      "sha256": "af45f756c144691850918814c4ce79c1e0eb5c9802785067f2bf90b93c759976"
+    },
+    "docs/results/hob_model_20260927/by_position.csv": {
+      "role": "HOB top-1 by position",
+      "bytes": 72310,
+      "sha256": "6ebd11908d3c9f89eabc0dff3a58bf4137a0a1ce5c734f9029daf70d0cb32905"
+    },
+    "docs/results/hob_model_20260927/metrics.csv": {
+      "role": "HOB headline metrics",
+      "bytes": 2206,
+      "sha256": "9336ce1201fe77c08c5e13ac1683332576b69a9e2f09c42a98764f8b0f4947ac"
+    },
+    "docs/results/hob_model_20260927/summary.json": {
+      "role": "HOB scoring record",
+      "bytes": 8406,
+      "sha256": "ccb124d81a65c0c95e17d8f564f38f255e2b7413fe44f1360e74932f2a657379"
+    },
+    "docs/results/hob_oos_20260920/fitted_summary.json": {
+      "role": "HOB September fitted record",
+      "bytes": 10921,
+      "sha256": "e05331031f8034e83818cc1f71a08be699e3702eb8938853abb4454e18fbaf3e"
+    },
+    "docs/results/hob_oos_20260920/forecast_summary.json": {
+      "role": "HOB September record",
+      "bytes": 23778,
+      "sha256": "3ac3f1449e7098bb82e2b320a628ae1a8ec52d416540351c9a13d8b2abfa84f4"
+    },
+    "docs/results/hob_oos_20260920/headline.csv": {
+      "role": "HOB September headline",
+      "bytes": 719,
+      "sha256": "927efb8b84d6075d63dd01b97df30c5bc47ecdac8cfeaaec7bb06bf669b94562"
+    },
+    "docs/results/hob_oos_20260920/shared_p1p1.csv": {
+      "role": "HOB September shared packs",
+      "bytes": 2819,
+      "sha256": "ec765e87456726e20e29cc91553c4f10222aad3cbce8215823fa8b69d6952db0"
+    },
+    "docs/results/skill_knockout_20261213/first_choice_changes.csv": {
+      "role": "skill knockout first-choice changes",
+      "bytes": 3287,
+      "sha256": "bf67e458dec5020216a33e8ef448da3bc5fa45ff323022beceaa7a7d77e0e8e2"
+    },
+    "docs/results/skill_knockout_20261213/results.csv": {
+      "role": "skill knockout results",
+      "bytes": 15301,
+      "sha256": "ad67ad1a2afff1d9f7775101360641ee1b2314bcc983cb05835bc766203fa0b8"
+    },
+    "docs/results/skill_knockout_20261213/summary.json": {
+      "role": "skill knockout record",
+      "bytes": 13289,
+      "sha256": "355c319f831ae9cf95c141a1cabf1467c699ea6a1e04f00d7c1e5d9dd3172203"
+    },
+    "docs/results/trk_model_20261212/by_position.csv": {
+      "role": "TRK top-1 by position",
+      "bytes": 72649,
+      "sha256": "c9fd8a733383dd2a67e74de5973eedb85fc2cdc7e414ddc595f9b484ec9f3e93"
+    },
+    "docs/results/trk_model_20261212/metrics.csv": {
+      "role": "TRK headline metrics",
+      "bytes": 2210,
+      "sha256": "b22c7d0651576a54a3b5c8967a5c8644a17e42f128d2760eda66a47e081a8193"
+    },
+    "docs/results/trk_model_20261212/summary.json": {
+      "role": "TRK scoring record",
+      "bytes": 10981,
+      "sha256": "0b497badf1e3e5798c7b5872eeb8702b8081a367b556e56030c0c0d5556321b4"
+    },
+    "docs/results/trk_model_20261212/traddraft/metrics.csv": {
+      "role": "TRK TradDraft metrics",
+      "bytes": 2188,
+      "sha256": "808a70f026a0d7daf2fb003b55ff4d3093fbe23719bb689fabdacd517c4e484e"
+    },
+    "docs/results/trk_model_20261212/traddraft/summary.json": {
+      "role": "TRK TradDraft scoring record",
+      "bytes": 10557,
+      "sha256": "0ff9027443602702660e79d950a2b7619f9771fefeb9a82110166282677ff081"
+    },
+    "electron/resources/draftfm/model/v20260809_final_d256/meta.json": {
+      "role": "model meta",
+      "bytes": 4660,
+      "sha256": "c080749ac3627fdd2d80ed3e41b6a4fbe2b8b3bedf8121a3f01cccea026deb5c"
+    },
+    "paper/data/followup_20260920/forecast_manifest.json": {
+      "role": "FRA ranking manifest",
+      "bytes": 2448,
+      "sha256": "0394f8c62a98573d048f2d1283e192dbe05217466129d1625af8c935a235f6b0"
+    }
+  },
+  "checks": {
+    "uniform_chance_max_spread_across_sets": 0.00015304186000952846,
+    "calibration_bins_reproduce_metrics_ece": {
+      "HOB": {
+        "non_forced_picks": 1702350,
+        "ece_from_bins": 0.053657052376009325,
+        "ece_metrics_csv": 0.0536570523760093
+      },
+      "FRA": {
+        "non_forced_picks": 3185328,
+        "ece_from_bins": 0.08938520370583965,
+        "ece_metrics_csv": 0.0893852037058396
+      },
+      "TRK": {
+        "non_forced_picks": 1420964,
+        "ece_from_bins": 0.05054821323285152,
+        "ece_metrics_csv": 0.0505482132328515
+      }
+    }
+  },
+  "tables": [
+    "t1_data",
+    "t2_headline",
+    "t3_same_window",
+    "t4_traddraft",
+    "t5_by_week",
+    "t6_first_pick_by_week",
+    "t7_sealed_first_pick",
+    "t7b_creators",
+    "t8_fra_cards",
+    "t9_nau_forecast",
+    "t10_skill_inputs",
+    "t11_record"
+  ],
+  "figures": [
+    "f1_top1_by_position",
+    "f2_top1_by_week",
+    "f3_calibration",
+    "f4_fra_first_pick_by_week"
+  ],
+  "macros": 571
+}

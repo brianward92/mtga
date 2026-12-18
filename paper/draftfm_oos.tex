@@ -1,0 +1,984 @@
+\documentclass[11pt]{article}
+\pdfoutput=1
+
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+% Text and math in the newtx (Times-derived) family, as in the first paper.
+% newtxmath supersedes amsfonts and amssymb, which must not be loaded with it.
+\usepackage{newtxtext}
+\usepackage{newtxmath}
+\usepackage[scaled=0.92,zerostyle=b]{newtxtt}
+\usepackage{microtype}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage[margin=1in]{geometry}
+\usepackage[margin=1.5cm]{caption}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[round]{natbib}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={DraftFM Out of Sample: Three Expansions and a Forecast
+for Nauctis}, pdfauthor={Brian Ward}}
+
+% The page proportions of the first paper.
+\addtolength{\hoffset}{-0.5cm}
+\addtolength{\textwidth}{1cm}
+\addtolength{\textheight}{1cm}
+\addtolength{\voffset}{-0.5cm}
+\setlength{\emergencystretch}{3em}
+\numberwithin{equation}{section}
+\setcounter{tocdepth}{3}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+% Each table and figure note is generated with its table. A caption reads it
+% through a robust command, because a bare file input breaks inside a caption.
+\usepackage{catchfile}
+\DeclareRobustCommand{\oosnote}[1]{%
+  \CatchFileDef{\oosnotetext}{data/oos/#1_note.tex}{\endlinechar=-1 }%
+  \oosnotetext}
+% A table body starts with \toprule, so it is read with the primitive input,
+% which expands before the first row begins.
+\makeatletter
+\newcommand{\oostable}[1]{\@@input data/oos/#1.tex }
+\makeatother
+
+% Captions: one step down from body text, bold label, tightened to its float.
+\captionsetup{font=small,labelfont=bf,skip=6pt,justification=justified}
+\captionsetup[table]{skip=5pt}
+
+% Booktabs rules throughout, with a little more air around each rule.
+\setlength{\heavyrulewidth}{0.9pt}
+\setlength{\lightrulewidth}{0.45pt}
+\setlength{\cmidrulewidth}{0.45pt}
+\setlength{\aboverulesep}{2.5pt}
+\setlength{\belowrulesep}{3pt}
+\setlength{\defaultaddspace}{3.5pt}
+
+% Float placement: keep floats close to the text they interrupt.
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.8}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{4}
+\setlength{\textfloatsep}{15pt plus 4pt minus 3pt}
+\setlength{\floatsep}{13pt plus 3pt minus 3pt}
+\setlength{\intextsep}{13pt plus 3pt minus 3pt}
+
+% Discourage widows and orphans without resorting to \raggedbottom.
+\widowpenalty=10000
+\clubpenalty=10000
+\displaywidowpenalty=10000
+
+% Every number in the prose, every table body and every figure is generated.
+% None is typed by hand.
+\input{data/oos/numbers.tex}
+
+\begin{document}
+
+\title{DraftFM Out of Sample:\\
+Three Expansions and a Forecast for Nauctis}
+\author{Brian Ward\\
+\addlinespace
+  {\small Independent Researcher}\\
+  {\small\texttt{brian.ward.92@gmail.com}}}
+\date{January 2027}
+\maketitle
+
+\begin{abstract}
+We score DraftFM, a model of human picks in \emph{Magic: The Gathering}
+drafts, on the three expansions released since it was frozen on
+\oosModelDate: The Hobbit, Reality Fracture and Star Trek. No pick from these
+sets entered its training, selection or calibration. In particular, we find
+that the model's most likely card is the card taken on \oosHOBTopOneRound\%,
+\oosFRATopOneRound\% and \oosTRKTopOneRound\% of their picks,
+\oosTotalPicksMillions{} million in all, against \oosChanceRound\% for a
+uniform guess. We also find
+that this agreement falls week by week on each new set, from
+\oosFRAWeekOneTopOne\% to \oosFRAWeekFourTopOne\% over the first four weeks of
+Reality Fracture. On the sets the model trained on, it rises by
+\oosTrainedRiseWeekTwoMin{} to \oosTrainedRiseWeekTwoMax{} points from the
+first week to the second. At the opening pick, a table of each new set's own
+pick rates, fit on half of one week's drafts, beats the model by
+\oosFirstPickOwnLeadMin{} to \oosFirstPickOwnLeadMax{} points. Thus the model
+lacks the drafters' current view of the new cards, and a few days of drafts
+supply most of it. Our first-pick ranking of The Hobbit, published before
+release, named the card taken in \oosHOBRankingSharedRound\% of opening packs,
+ahead of five expert set reviews (\oosReviewsAllMin\% to
+\oosReviewsAllMax\%). Among experienced drafters, one review led it by
+\oosLimitedLevelUpsExpAhead{} points. Our ranking of Reality Fracture, also
+published before release, named the card taken in \oosFRARankingRound\% of
+opening packs, and in \oosFRARankingExpRound\% among experienced drafters.
+Finally, we publish a ranking of every card of
+\oosNAUName{} before its release, with intervals for the model's agreement on
+the new set.
+\end{abstract}
+
+\medskip
+\noindent\textbf{Keywords:} drafting, out-of-sample evaluation, forecasting,
+behavioral prediction, discrete choice
+
+\newpage
+
+\tableofcontents
+
+\newpage
+
+\section{Introduction}
+\label{sec:introduction}
+
+DraftFM is a model that predicts which card a drafter takes from a pack in
+\emph{Magic: The Gathering} \citep{ward2026draftfm}. It reads each card only
+through its printed record, so it can score a set that it has never seen. The
+model was trained on \oosTrainingSets{} sets and has not changed since
+\oosModelDate. Before the next set, The Hobbit, could be drafted, we also
+published the model's ranking of its cards as a first pick.
+
+Three sets have been released since then: The Hobbit (HOB), Reality Fracture
+(FRA) and Star Trek (TRK). We score the unchanged model on every Premier Draft
+pick that 17Lands has published for them, \oosTotalPicksMillions{} million
+picks in all. Of course, three sets is a small sample, but each one is a clean
+test. No pick from these sets could have entered the model's training,
+selection or calibration, because every one of their drafts took place after
+the model was frozen.
+
+We make four contributions. First, we report the model's agreement with human
+picks on the three sets: \oosHOBTopOneRound\%, \oosFRATopOneRound\% and
+\oosTRKTopOneRound\%, against \oosChanceRound\% for a uniform guess. During
+development, the same recipe, fit without three withheld sets, scored
+\oosDevTopOneMin\% to \oosDevTopOneMax\% on them. Second, we show that
+agreement depends on how long a set has been out. On each new set it falls
+from week to week, from \oosFRAWeekOneTopOne\% in the first week of FRA to
+\oosFRAWeekFourTopOne\% in the fourth. On the sets the model trained on, it
+rises by \oosTrainedRiseWeekTwoMin{} to \oosTrainedRiseWeekTwoMax{} points
+from the first week to the second and then stays flat. Third, we score the two
+first-pick rankings that were published before release. We compare the HOB
+ranking with five expert set reviews and one app's pick order, and we score
+the FRA ranking for the first time. Fourth, we publish a forecast for the next
+set, \oosNAUName{} (NAU), before its release. It has two parts: (1) a ranking
+of every card as a first pick and (2) intervals for the model's own agreement
+on the new set.
+
+The second result changes how the first should be read. The weekly drop does
+not mean that a new set gets harder to predict as it ages. At the opening
+pick, a table of the set's own pick rates, fit on half of one week's drafts,
+beats the model by \oosFirstPickOwnLeadMin{} to \oosFirstPickOwnLeadMax{}
+points. A table fit on the first week alone keeps most of that lead. That
+means the drafters form a shared view of the new cards within days of
+release, and that view keeps moving for weeks. The model reads only the cards
+and cannot know it. A few days of picks supply most of it.
+
+The first paper summarizes the headline numbers and the HOB comparison
+\citep{ward2026draftfm}. An earlier note reported the HOB results and
+published the FRA ranking \citep{ward2026hob}. This paper gives the full
+evaluation and repeats what matters from both, so that it can be read alone.
+
+The rest of the paper is organized as follows. Section~\ref{sec:setup}
+describes the model, the data and the measures. Section~\ref{sec:results}
+reports agreement on the three sets, by position in the draft, and the
+model's calibration. Section~\ref{sec:weeks} studies agreement by week since
+release. Section~\ref{sec:sealed} scores the two rankings that were published
+before release. Section~\ref{sec:nau} gives the forecast for NAU and the rules
+by which it will be scored. Section~\ref{sec:conclusion} concludes.
+
+\section{Setup}
+\label{sec:setup}
+
+\subsection{Model}
+\label{sec:model}
+
+DraftFM treats a pick as a discrete choice among the cards in the pack
+\citep{ward2026draftfm}. Each card enters as a fixed vector of
+\oosModelFeatures{} numbers computed from its printed record: mana cost,
+colors, rarity, type line, rules text and keywords. A network with
+\oosModelParamsMillions{} million parameters gives each card in the pack a
+score. The score depends on the card, on the cards the drafter already holds,
+on the position in the draft, on the event format and on two inputs that
+describe the drafter's skill. A softmax over the pack turns the scores into
+probabilities.
+
+The version we score was fit on \oosFitPicksMillions{} million picks from
+\oosTrainingSets{} sets, the last of them Marvel Super Heroes
+(\oosLastTrainingSet), and exported on \oosModelDate. Its weights and the rule
+that turns a printed card into its \oosModelFeatures{} numbers have not
+changed since. During development, the same recipe was fit without three
+sets, The Brothers' War (BRO), Magic: Foundations (FDN) and
+\oosLastTrainingSet, and tested on them. The model we score is a refit of that
+recipe on all \oosTrainingSets{} sets, so those three are part of its training
+data. HOB, FRA and TRK are new to it, and we compute their card features from
+their public card records by the same rule.
+
+\subsection{Data}
+\label{sec:data}
+
+17Lands collects the logs of MTG Arena, the digital version of the game, from
+players who opt in through its tracker, and it publishes anonymized files of
+their drafts.\footnote{\url{https://www.17lands.com/public_datasets}} Each row
+of a draft file records one pick: the cards in the pack, the card taken, the
+cards already taken, the pack and pick numbers and the drafter's two skill
+buckets. Table~\ref{tab:data} lists the three sets. Premier Draft, where each
+match is a single game, is the main population, and every result in the body
+uses it unless we say otherwise. Traditional Draft, played best of three,
+gives a second population for FRA and TRK.
+
+\begin{table}[tb]
+\centering
+\caption{The three sets. \oosnote{t1_data}}
+\label{tab:data}
+{\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{llllrrrrl}
+\oostable{t1_data}
+\end{tabular}
+}
+\end{table}
+
+The files span different stretches of play: \oosHOBDays{} days for HOB,
+\oosFRADays{} for FRA and \oosTRKDays{} for TRK. Section~\ref{sec:agreement}
+therefore also compares the sets over their first \oosWindowDays{} days. TRK
+packs can also hold a card from a separate bonus sheet, and the model scores
+those cards like any other.
+
+\subsection{Measures}
+\label{sec:measures}
+
+\emph{Top-1 agreement}, or agreement for short, is the share of picks on which
+the model's most likely card is the card the drafter took. The last pick of
+each pack leaves one card, so it is \emph{forced}, and any model agrees with
+it. Forced picks are \oosHOBForcedShare\% of all picks on each set, and
+agreement counts them unless we say non-forced. A uniform guess, which takes a
+card at random from a pack of $n$ cards, agrees with probability $1/n$. Its
+agreement over a set of picks is the mean of $1/n$, and we call it
+\emph{chance}. \emph{Chance-normalized agreement} rescales agreement $a$ by
+chance $c$,
+\begin{equation}
+\tilde a := \frac{a - c}{1 - c},
+\end{equation}
+so that $\tilde a = 0$ for a uniform guess and $\tilde a = 1$ for a model that
+always agrees. \emph{Top-3 agreement} is the share of picks on which the card
+taken is among the model's three most likely cards. \emph{Log loss} is minus
+the mean natural log of the probability that the model gives the card taken,
+in nats per pick.
+
+The \emph{expected calibration error} (ECE) asks whether the model's
+probabilities can be taken at face value. We sort the picks by the probability
+of the model's top card and cut them into $B=\oosCalBins$ bins of equal size.
+With $n_b$ picks in bin $b$, mean top probability $\bar p_b$ and agreement
+$a_b$,
+\begin{equation}
+\mathrm{ECE} := \sum_{b=1}^{B} \frac{n_b}{N}\, \lvert \bar p_b - a_b \rvert,
+\end{equation}
+where $N$ is the number of picks. A calibrated model has an ECE near zero. We
+give ECE in percentage points (points for short), like every difference of
+shares in this paper.
+
+\emph{Experienced drafters} are those whose win-rate bucket is at least
+\oosExpWinRate{} and whose games bucket is at least \oosExpGames. 17Lands
+publishes both inputs in buckets. The picks of one draft are not independent,
+so drafts are the sampling unit. Every confidence interval is a 95\%
+percentile interval from \oosBootstrapResamples{} bootstrap resamples of
+whole drafts, except in the comparison with the set reviews of
+Section~\ref{sec:sealed-hob}, which repeats the earlier note and its
+\oosReviewBootstrapResamples{} resamples \citep{ward2026hob}. Every standard
+error also treats drafts as the unit. The
+\emph{opening pick} of a draft is its first pick, from a full pack and with an
+empty pool. Sections~\ref{sec:weeks-first} and~\ref{sec:sealed} study it
+alone.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Agreement}
+\label{sec:agreement}
+
+\begin{table}[tb]
+\centering
+\caption{Agreement on all picks of the three sets. \oosnote{t2_headline}}
+\label{tab:headline}
+{\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrlrrrrrr}
+\oostable{t2_headline}
+\end{tabular}
+}
+\end{table}
+
+Table~\ref{tab:headline} gives agreement on all picks. The model agrees with
+\oosHOBAllTopOne\% of the picks on HOB, \oosFRAAllTopOne\% on FRA and
+\oosTRKAllTopOne\% on TRK, while chance is \oosChanceRound\% on all three.
+Every interval is narrow, so the three sets differ by far more than sampling
+error. FRA is the hardest of the three on every measure of the model: it has
+the lowest agreement, non-forced agreement and top-3 agreement, the highest
+log loss and the largest ECE. Experienced drafters are a little harder to
+predict than all drafters on every set.
+
+Two references from the development of the model put these numbers in
+context \citep{ward2026draftfm}. On BRO, FDN and MSH, withheld in full during
+development, the same recipe agreed with \oosDevBROTopOne\%,
+\oosDevFDNTopOne\% and \oosDevMSHTopOne\% of the picks. On held-out drafts of
+the \oosTrainingSets{} sets it trained on, the model we score agrees with
+\oosValTopOne\%. All three new sets lie inside the range of the development
+sets and \oosValGapMin{} to \oosValGapMax{} points below the level on the
+training sets. The comparison is rough, because the development sets were
+scored on both draft formats and by a model fit on three fewer sets.
+Even so, the new sets look like the sets we withheld, and both sit well
+below the sets the model knows.
+
+\begin{table}[tb]
+\centering
+\caption{Agreement over the first \oosWindowDays{} days of each set. \oosnote{t3_same_window}}
+\label{tab:window}
+{\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{lrrlrrr}
+\oostable{t3_same_window}
+\end{tabular}
+}
+\end{table}
+
+The files cover different spans of play, so Table~\ref{tab:window} restricts
+each set to its first \oosWindowDays{} days. FRA rises to
+\oosFRAWindowTopOne\% and TRK to \oosTRKWindowTopOne\%, and the order of the
+three sets stays the same. So the order does not come from the lengths of the
+files. The rise itself has a cause, which Section~\ref{sec:weeks} takes up:
+agreement on a new set falls as the set ages, and the FRA file covers the most
+weeks.
+
+\begin{table}[tb]
+\centering
+\caption{Agreement in Traditional Draft. \oosnote{t4_traddraft}}
+\label{tab:trad}
+{\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{llrrlr}
+\oostable{t4_traddraft}
+\end{tabular}
+}
+\end{table}
+
+Table~\ref{tab:trad} repeats the headline for Traditional Draft. Agreement
+differs from Premier Draft by \oosFRATradMinusPremier{} points on FRA and by
+\oosTRKTradMinusPremier{} points on TRK. The second population moves
+agreement by less than a point, and in opposite directions on the two sets, so
+it does not change the reading of Table~\ref{tab:headline}.
+
+\subsection{Draft Position}
+\label{sec:position}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{figs/oos/f1_top1_by_position.pdf}
+\caption{Agreement by pick within each pack. \oosnote{f1_top1_by_position}}
+\label{fig:position}
+\end{figure}
+
+Figure~\ref{fig:position} splits agreement by pick within each pack. The
+shape is the same on all three sets and in all three packs. Agreement is
+\oosPositionFirstMin\% to \oosPositionFirstMax\% at the first pick of a pack,
+drops to \oosPositionLowMin\% to \oosPositionLowMax\% at pick
+\oosPositionLowPicks, and then climbs to \oosPositionLastMin\% to
+\oosPositionLastMax\% at the last pick with a choice. Chance climbs too, from
+\oosChancePickOne\% at the first pick to \oosChanceLastFree\% at the last
+choice, because the pack loses one card at each pick. Intuitively, the first
+pick of a pack often holds one card that most drafters agree on. Once it is
+gone, the next few picks choose among cards of similar value, and the
+drafter's own colors and taste decide.
+
+FRA has the lowest agreement of the three sets at \oosPositionFRALowest{} of
+the \oosPositionsFree{} positions with a choice. Its lower headline is thus
+spread over the whole draft.
+
+\subsection{Calibration}
+\label{sec:calibration}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{figs/oos/f3_calibration.pdf}
+\caption{Calibration on the non-forced picks of each set, in \oosCalBins{}
+bins of equal size by the model's top probability. Left: agreement against
+mean top probability, with the diagonal of perfect calibration. Right: mean
+top probability minus agreement. Every bin of every set lies below the
+diagonal, so the non-forced ECE equals the mean top probability minus
+agreement.}
+\label{fig:calibration}
+\end{figure}
+
+Figure~\ref{fig:calibration} sorts the non-forced picks of each set into
+\oosCalBins{} bins of equal size by the model's top probability. Every bin of
+every set lies below the diagonal. That means the model is overconfident
+everywhere: when it gives its top card a probability $p$, the drafter takes
+that card less often than $p$. Over all non-forced picks its mean top
+probability is \oosHOBAllNonForcedMeanTopProb\%,
+\oosFRAAllNonForcedMeanTopProb\% and \oosTRKAllNonForcedMeanTopProb\% on HOB,
+FRA and TRK, against agreement of \oosHOBAllNonForcedTopOne\%,
+\oosFRAAllNonForcedTopOne\% and \oosTRKAllNonForcedTopOne\%. No bin lies
+above the diagonal, so these gaps of \oosHOBAllNonForcedECE{},
+\oosFRAAllNonForcedECE{} and \oosTRKAllNonForcedECE{} points are also the
+non-forced ECE. The gap peaks in the bins where the top probability is
+\oosTRKCalMaxGapAt\% to \oosHOBCalMaxGapAt\%, at \oosHOBCalMaxGap{} points on
+HOB, \oosFRACalMaxGap{} on FRA and \oosTRKCalMaxGap{} on TRK.
+
+On the development sets the non-forced ECE ran from \oosDevECEMin{} to
+\oosDevECEMax{} points \citep{ward2026draftfm}. HOB and TRK fall inside that
+range, and FRA lies above it. The model's confidence also moves less across
+the three sets than its agreement does. Thus the model's confidence says
+little about how hard a set is, and its overconfidence is largest on FRA, the
+set where its agreement is lowest.
+
+\section{Weeks Since Release}
+\label{sec:weeks}
+
+The numbers of Table~\ref{tab:headline} average over every week that a file
+covers. This section splits
+agreement by week since release. Day 0 is the earliest draft date in a set's
+file, and week $k$ holds days $7(k-1)$ to $7k-1$. A week is partial if it has
+fewer than \oosPartialMinDates{} dates with data or fewer than
+\oosPartialMinPicks{} picks. We chose this split after we had seen the
+results on all three sets, so for them it is descriptive. The forecast of
+Section~\ref{sec:nau} is the test.
+
+\subsection{All Picks}
+\label{sec:weeks-all}
+
+\begin{table}[tb]
+\centering
+\caption{Agreement by week since release. \oosnote{t5_by_week}}
+\label{tab:by-week}
+{\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{llrrrrrr}
+\oostable{t5_by_week}
+\end{tabular}
+}
+\end{table}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{figs/oos/f2_top1_by_week.pdf}
+\caption{Agreement by week since release. \oosnote{f2_top1_by_week}}
+\label{fig:by-week}
+\end{figure}
+
+Table~\ref{tab:by-week} and Figure~\ref{fig:by-week} give agreement by week.
+On each unseen set it falls from the first week to the third: on HOB from
+\oosHOBWeekOneTopOne\% to \oosHOBWeekThreeTopOne\%, on FRA from
+\oosFRAWeekOneTopOne\% to \oosFRAWeekThreeTopOne\% and on TRK from
+\oosTRKWeekOneTopOne\% to \oosTRKWeekThreeTopOne\%. That is a drop of
+\oosUnseenDropWeekThreeMin{} to \oosUnseenDropWeekThreeMax{} points. FRA,
+the set with the longest file, keeps falling to \oosFRAWeekFiveTopOne\% in the
+fifth week. The standard error of a full week is at most \oosWeekSEMax{}
+points, so each drop is many times its sampling error.
+
+The five sets that the model trained on most recently move the other way.
+Their agreement rises by \oosTrainedRiseWeekTwoMin{} to
+\oosTrainedRiseWeekTwoMax{} points from the first week to the second, and by
+\oosTrainedRiseWeekThreeMin{} to \oosTrainedRiseWeekThreeMax{} points by the
+third on the four sets with a third week. From the third week on, each stays
+within a band of \oosTrainedFlatMax{} points. These sets are in the training
+data, so their level says nothing about prediction, and we use them only for
+the shape over time. Thus on a new set the model loses agreement as the weeks
+go by, while on a set it knows it gains a little and then holds.
+
+\subsection{First Pick}
+\label{sec:weeks-first}
+
+The opening pick isolates the change. Every drafter faces a full pack with an
+empty pool, so the choice depends on the cards alone. We compare the model
+there with two tables of the set's own pick rates. Each week's drafts are
+split in two halves by a hash of the draft identifier. On the fit half, a
+card's pick rate is the number of times it was taken at the opening pick over
+the number of opening packs that held it. A card seen fewer than
+\oosFitMinAppearances{} times gets rate zero. A table predicts the card with
+the highest rate in each pack of the score half, and ties split the credit.
+The \emph{own-week table} is fit on the fit half of the same week. The
+\emph{week-1 table} is fit on the fit half of week~1 and used unchanged in
+every later week. The model and both tables are scored on the same packs.
+
+\begin{table}[tb]
+\centering
+\caption{Opening picks by week: the model against two tables of the set's own
+pick rates. \oosnote{t6_first_pick_by_week}}
+\label{tab:first-pick-week}
+{\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{llllrrrrr}
+\oostable{t6_first_pick_by_week}
+\end{tabular}
+}
+\end{table}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{figs/oos/f4_fra_first_pick_by_week.pdf}
+\caption{Opening picks of FRA by week. \oosnote{f4_fra_first_pick_by_week}}
+\label{fig:fra-first-pick}
+\end{figure}
+
+Table~\ref{tab:first-pick-week} gives the result. On the unseen sets the
+own-week table beats the model in every week, by \oosFirstPickOwnLeadMin{} to
+\oosFirstPickOwnLeadMax{} points, against chance of \oosFirstPickChance\%. The
+lead is smallest in the first week of each set. Figure~\ref{fig:fra-first-pick}
+shows FRA: from the first week to the fourth the model falls from
+\oosFRAFirstPickWeekOneModel\% to \oosFRAFirstPickWeekFourModel\%, while the
+own-week table rises from \oosFRAFirstPickWeekOneOwn\% to
+\oosFRAFirstPickWeekFourOwn\%. Later weeks have fewer drafts, so the own-week
+table is fit on less data as a set ages. The equal-drafts column refits it on
+the same number of drafts in every week with enough of them, and there it
+never falls below its first-week level. TRK is the closest case, with
+\oosTRKFirstPickWeekOneEqualN\% in the first week and
+\oosTRKFirstPickWeekThreeEqualN\% in the third.
+
+The week-1 table keeps most of the own-week lead. From the second week on it
+beats the model by \oosFirstPickFrozenLeadMin{} to
+\oosFirstPickFrozenLeadMax{} points, which is at least
+\oosFirstPickFrozenShareMin\% of the own-week lead in the same week. That
+means one week of drafts already holds most of what the model lacks at the
+opening pick, and the later weeks add the rest as the drafters keep moving.
+On MSH and SOS, the model and the own-week table are within
+\oosFirstPickTrainedGapMax{} points of each other in every week, and the model
+leads in all weeks but one. At the opening pick, a few days of drafts tell
+more about a new set than the model does, while on a set the model knows the
+two agree.
+
+\subsection{Reading}
+\label{sec:weeks-reading}
+
+Two stories could explain the weekly drop. (1) A set gets harder to predict as
+it ages, for instance because drafters move on to stranger decks.
+(2) Drafters start from an ordering of the new cards close to the model's and
+move toward an ordering of their own that the model cannot know. The
+pick-rate tables tell the two apart. If the set got harder, a table refit each
+week would lose agreement too. It does not: refit on equal numbers of drafts,
+the own-week table never falls below its first-week level, while on the same
+packs and over the same weeks the model falls by \oosFirstPickModelDropMin{}
+to \oosFirstPickModelDropMax{} points. Agreement also does not fall with the
+age of the model, because TRK, the newest set, scores \oosTRKAllTopOne\%
+against \oosFRAAllTopOne\% for FRA. Thus the evidence favors the second story.
+The drafters' consensus on a new set forms within days of release and keeps
+moving for weeks, away from what the card records alone suggest.
+
+The evidence has two limits. (1) Among the five trained sets, only MSH and SOS
+have the opening pick of most drafts in their public files. So the trained
+side of the first-pick comparison rests on two sets, and MSH covers only two
+weeks. (2) A pick-rate table needs drafts of the set, so it exists only after
+release. It measures what the model lacks and cannot replace a forecast made
+before release. Row (c) of Table~\ref{tab:nau-forecast} turns the weekly drop
+into such a forecast for NAU.
+
+\section{Rankings Before Release}
+\label{sec:sealed}
+
+We published a ranking of every card of HOB and of FRA as a first pick. Each
+ranking was public before its set could be drafted on MTG Arena and cannot
+have changed since.
+Appendix~\ref{app:record} gives where each was published, when, and its
+digest. This section scores both rankings on the opening picks that followed.
+
+A ranking orders the cards of a set by the model's score in one fixed state
+of the draft. That state is a Premier Draft opening pick, with an empty pool
+and the skill inputs at the thresholds that define experienced drafters. We
+score both rankings by the rule published with the FRA ranking. (1) The
+candidates in an opening pack are its distinct cards other than basic lands.
+(2) The ranking's choice is the candidate with the highest score, and it
+scores a hit if the drafter took that card. (3) A pack is left out if any
+candidate has no score. The rule also asks for coverage and ties to be
+reported. Every opening pack of both sets has a score for every candidate, so
+no pack is left out. Exact ties split the credit, and a pick outside the
+candidates counts as a miss. Chance is the credit of a uniform draw among the
+candidates. We also score the model itself on the same packs, with each
+drafter's own skill inputs, and call it the contextual model.
+
+\begin{table}[tb]
+\centering
+\caption{The two rankings published before release, scored on opening picks.
+A ranking's choice in a pack is its highest-ranked card other than basic
+lands, and it scores a hit when the drafter took that card. Coverage is the
+share of opening picks with a score for every offered card. Brackets hold
+95\% percentile intervals from \oosBootstrapResamples{} bootstrap resamples
+of drafts. The last two columns give the contextual model, which also reads
+each drafter's skill inputs, on the same packs. Shares are percentages.}
+\label{tab:ranking}
+{\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lrrllrrr}
+\oostable{t7_sealed_first_pick}
+\end{tabular}
+}
+\end{table}
+
+\subsection{The Hobbit}
+\label{sec:sealed-hob}
+
+The HOB ranking covers \oosHOBRankingNames{} names: the
+\oosHOBRankingScored{} draftable cards and the five basic lands. It was
+published on \oosHOBRankingPublic, before the first draft in the data on
+\oosHOBFirstDateLong.
+
+Table~\ref{tab:ranking} gives the result. The ranking names the drafter's
+card in \oosHOBSealedAllTopOne\% of \oosHOBSealedPacks{} opening packs,
+against chance of \oosHOBSealedChance\%. Among the \oosHOBSealedExpPacks{}
+packs of experienced drafters it scores \oosHOBSealedExpTopOne\%. The
+contextual model scores \oosHOBSealedAllModelTopOne\% on the same packs, and
+the difference of \oosHOBSealedAllMinusModel{} points (95\% interval
+\oosHOBSealedAllMinusModelLo{} to \oosHOBSealedAllMinusModelHi) cannot be told
+from zero. At the opening pick, then, a single list made before release does
+as well as the model that sees each drafter.
+
+\begin{table}[tb]
+\centering
+\caption{The HOB ranking against six other rankings, on the opening packs
+where every source ranks every card (\oosCreatorPacksExp{} of experienced
+drafters and \oosCreatorPacksAll{} of all drafters). Agreement is the share
+of packs in which the source's highest-ranked card is the card taken, in
+percent. The DraftFM row is the HOB ranking of Table~\ref{tab:ranking}. The
+first row gives one value to each card, fit after release on the opening
+picks of HOB's experienced drafters and scored on drafts it did not see.}
+\label{tab:reviews}
+{\small
+\setlength{\tabcolsep}{8pt}
+\begin{tabular}{lrr}
+\oostable{t7b_creators}
+\end{tabular}
+}
+\end{table}
+
+We also compare the HOB ranking with six others: five expert set reviews that
+grade every card and the pick order of the Draftsim app. The earlier note
+scored each of them as a ranking on the opening packs where every source ranks
+every card \citep{ward2026hob}. These are the opening packs without The Black
+Arrow, which Limited Level-Ups leaves ungraded. The Limited Resources review
+grades only commons and uncommons, so it ranks no full pack and has no row.
+Table~\ref{tab:reviews} gives the result. On these packs, among all drafters,
+the HOB ranking agrees with \oosCreatorDraftfmAll\%, ahead of each of the
+other six by
+\oosLeadAllMin{} to \oosLeadAllMax{} points, and the 95\% interval of every
+lead lies above zero.
+
+Experienced drafters are the condition the ranking was made for, and the
+earlier note took them as its main population. Among them
+Limited Level-Ups agrees with \oosCreatorLimitedLevelUpsExp\%,
+\oosLimitedLevelUpsExpAhead{} points more than the ranking (95\% interval
+\oosLimitedLevelUpsExpAheadLo{} to \oosLimitedLevelUpsExpAheadHi). There the
+HOB ranking is level with NicolaiBolas and Nizzahon, as the intervals of its
+leads over them include zero, and ahead of Card Game Base, the Draftsim app
+and the Draftsim review. Thus a ranking made from card records alone led all
+six among all drafters, and one review led it among experienced drafters.
+
+The first row of Table~\ref{tab:reviews} serves only as a reference. It
+learns one value per card from the opening picks of HOB's experienced
+drafters, after release, and it is scored only on drafts outside its fit. It
+agrees with \oosCreatorHobFittedExp\% of the opening picks of experienced
+drafters and \oosCreatorHobFittedAll\% of all drafters, in line with the
+own-week tables of Section~\ref{sec:weeks-first}. So a list learned from the
+set's own picks beats every list made before release by a wide margin, as the
+weekly results lead us to expect.
+
+\subsection{Reality Fracture}
+\label{sec:sealed-fra}
+
+The FRA ranking covers \oosFRARankingNames{} names: \oosFRARankingMain{} cards
+of the main set, the five basic lands among them, and \oosFRARankingGuests{}
+Special Guests, a bonus sheet that can appear in FRA packs. It was generated
+on \oosFRARankingGenerated{} and published before the first Arena draft on
+\oosFRAFirstDateLong. It is scored here for the first time.
+
+The earlier note named experienced drafters as the main population for this
+score \citep{ward2026hob}. Among their \oosFRASealedExpPacks{} opening packs
+the ranking names the drafter's card in \oosFRASealedExpTopOne\% (95\%
+interval \oosFRASealedExpTopOneLo{} to \oosFRASealedExpTopOneHi), and among
+all \oosFRASealedPacks{} packs in \oosFRASealedAllTopOne\%
+(\oosFRASealedAllTopOneLo{} to \oosFRASealedAllTopOneHi), against chance of
+\oosFRASealedChance\%. The contextual model scores
+\oosFRASealedAllModelTopOne\% on all packs, and the difference of
+\oosFRASealedAllMinusModel{} points (\oosFRASealedAllMinusModelLo{} to
+\oosFRASealedAllMinusModelHi) cannot be told from zero. We also score the
+simplest ranking of all, rarity first, which ranks a pack's rarest card
+highest and splits ties. It scores \oosFRASealedAllRarityFirst\% among all
+drafters, and the published ranking leads it by \oosFRARankingLeadRarityFirst{}
+points. The FRA
+ranking therefore repeats the HOB result at a lower level, in line with the
+lower agreement of the model on FRA.
+
+\begin{table}[tb]
+\centering
+\caption{The ten FRA cards that the ranking put highest, and its highest
+uncommon. Rank is the card's place among all \oosFRARankingNames{} names of
+the ranking. Offered counts the opening packs that held the card, and pick
+rate is the share of those packs in which the drafter took it, in percent.
+Observed rank orders the \oosFRACardsRanked{} cards offered at least
+\oosObservedMinOffered{} times by pick rate. Ranks in rarity count only cards
+of the same rarity.}
+\label{tab:fra-cards}
+{\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{llrrrrrr}
+\oostable{t8_fra_cards}
+\end{tabular}
+}
+\end{table}
+
+Table~\ref{tab:fra-cards} lists the ranking's top ten beside what the
+drafters did. Over the \oosFRACardsRanked{} cards offered at least
+\oosObservedMinOffered{} times, the ranking and the drafters' pick rates have
+a rank correlation (Spearman's) of \oosFRASealedSpearman, and
+\oosFRASealedTopTenOverlap{} cards are in both top tens. Six of the ranking's
+top ten are planeswalkers, and the drafters took four of the ten from nine
+packs in ten or more. The two clear misses are Ajani Resolute and Craterclaw
+Colossus, which the drafters passed in most packs. Within each rarity, the
+ranking orders the rares best (rank correlation \oosFRASealedRareSpearman)
+and the uncommons worst (\oosFRASealedUncommonSpearman).
+
+The top uncommon is a clear miss. Terminal Criticism is a two-mana black
+instant that destroys a blue or red creature or planeswalker. The ranking puts
+it at place \oosTCForecastRank{} of \oosFRARankingNames{} and first among the
+uncommons. Drafters took it in \oosTCTaken{} of the \oosTCOffered{} opening
+packs that held it (\oosTCPickRate\%), which puts it at place
+\oosTCObservedRank{} of \oosFRACardsRanked{} and \oosTCObservedRankUncommon{}
+of \oosFRASealedUncommonCards{} uncommons. The earlier note called it a narrow
+card to put first and a prediction to revisit \citep{ward2026hob}.
+Intuitively, at the opening pick a drafter does not know the opponents' colors
+yet, and a removal spell that hits only two colors is a poor first card. The
+model gave a cheap removal spell a high score and did not price its
+restriction.
+
+\section{Forecast for Nauctis}
+\label{sec:nau}
+
+\oosNAUName{} (NAU) is the next expansion. It can be drafted on MTG Arena
+from \oosNAUArenaLong, and its tabletop release is on
+\oosNAUReleaseLong.\footnote{\url{https://magic.wizards.com/en/news/feature/collecting-nauctis-the-sunken-realm}}
+This section publishes two forecasts for NAU before it
+can be drafted on MTG Arena: (1) a first-pick ranking of every NAU card and
+(2) intervals for the model's own agreement. It also gives the rules by which
+both will be scored.
+
+\subsection{Card Ranking}
+\label{sec:nau-ranking}
+
+The ranking follows the HOB and FRA recipe with no change. The model and the
+rule for its card features are the ones scored in this paper.
+Each NAU card is scored as a Premier Draft opening pick, with an empty pool
+and the skill inputs at the thresholds of experienced drafters, and the scores
+order the set. The ranking covers every card that can appear in a NAU draft
+pack. Basic lands are listed, as for HOB and FRA, and the scoring rule leaves
+them out. Table~\ref{tab:nau-top} shows the highest-ranked cards, and
+Appendix~\ref{app:record} gives the public location of the full ranking, its
+digest and the time it became public. The ranking will be scored by the rule
+of Section~\ref{sec:sealed} on the opening picks of the file named in
+Section~\ref{sec:nau-scoring}.
+
+% The NAU table is added in January 2027, once the full card list is public.
+% Until then a marked placeholder prints in its place.
+\begin{table}[tb]
+\centering
+\caption{The highest-ranked NAU cards as a first pick. Rank is the card's place
+in the ranking of all NAU cards, and in rarity its place among cards of the
+same rarity.}
+\label{tab:nau-top}
+{\small
+\IfFileExists{data/oos/nau_top.tex}{%
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{rllr}
+\oostable{nau_top}
+\end{tabular}}{%
+\fbox{\parbox{0.8\textwidth}{\centering\textbf{PLACEHOLDER.} The NAU ranking
+table is generated in January 2027, once the full card list is public. The NAU
+row of Table~\ref{tab:record} is added at the same time.}}}
+}
+\end{table}
+
+\subsection{Agreement}
+\label{sec:nau-agreement}
+
+\begin{table}[tb]
+\centering
+\caption{Forecast of the model's agreement on NAU. \oosnote{t9_nau_forecast}}
+\label{tab:nau-forecast}
+{\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{L{0.31\textwidth}rrrrrll}
+\oostable{t9_nau_forecast}
+\end{tabular}
+}
+\end{table}
+
+Table~\ref{tab:nau-forecast} turns the three unseen sets into intervals for
+NAU. For each quantity we take its value on HOB, FRA and TRK and form an
+\oosIntervalLevel\% prediction interval for one new set. With $n$ observed
+values, mean $\bar x$ and sample standard deviation $s$, the interval is
+\begin{equation}
+\bar x \pm t_{0.90,\,n-1}\, s \sqrt{1 + 1/n},
+\end{equation}
+where $t_{0.90,\,n-1}$ is the 0.90 quantile of Student's $t$ distribution with
+$n-1$ degrees of freedom. The factor $\sqrt{1+1/n}$ adds the uncertainty of
+the mean to the spread of a new draw. Here $n=3$ and
+$t_{0.90,\,2}=\oosNAUTQuantile$. Of course, three values give a rough
+estimate of the spread, and the normal model is an assumption. Nonetheless,
+the rule is set before NAU is played, and each interval can be checked
+against one number.
+
+Let us read row (a). Over the first \oosWindowDays{} days the model agreed
+with \oosNAUWindowHOB\%, \oosNAUWindowFRA\% and \oosNAUWindowTRK\% of the
+picks of HOB, FRA and TRK. The mean is \oosNAUWindowMean\% and the standard
+deviation \oosNAUWindowSD{} points, so the interval runs from
+\oosNAUWindowLo\% to \oosNAUWindowHi\%, \oosNAUWindowHalfWidth{} points on
+either side of the mean.
+
+Rows (b) and (c) carry the finding of Section~\ref{sec:weeks}. Row (b) is
+agreement in the first week, and row (c) is its change from the first week to
+the third. The interval of row (c), \oosNAUWeekDropLo{} to
+\oosNAUWeekDropHi{} points, lies wholly below zero. That means the forecast
+says agreement on NAU will fall from the first week to the third. If the
+change is above \oosNAUWeekDropHi{} points, for instance if agreement rises,
+row (c) misses, and the reading of Section~\ref{sec:weeks-reading} fails for
+NAU. Row (d) is the gap between experienced and all drafters. Its interval
+includes zero, so it predicts little. Row (e) is the overconfidence of
+Section~\ref{sec:calibration}, and its interval, \oosNAUOverconfLo{} to
+\oosNAUOverconfHi{} points, says the model will again be overconfident.
+Row (f) is the agreement of the first-pick ranking. Only HOB and FRA have a
+ranking, so row (f) gives their mean, \oosNAUSealedMean\%, and no interval.
+With five intervals at \oosIntervalLevel\% each, we expect about four hits if
+the three sets are a fair sample of what NAU will be.
+
+\subsection{Scoring}
+\label{sec:nau-scoring}
+
+The rules below are set before NAU can be drafted on MTG Arena.
+
+\begin{enumerate}
+\item \emph{Data.} The Premier Draft rows of the first public 17Lands NAU
+draft file whose dates cover days 0 to \oosWindowLastDay, where day 0 is the
+earliest draft date in that file. If 17Lands publishes only a combined file,
+we keep its Premier Draft rows, as for TRK. If no such file is public by April
+30, 2027, we use the last file public on that date and report the days it
+covers.
+\item \emph{Model.} The model scored in this paper, with the NAU card
+features behind the published ranking. No NAU pick enters any fit, design
+choice or calibration of the model before the scoring is reported.
+\item \emph{Measures.} Rows (a) and (d) use days 0 to \oosWindowLastDay.
+Rows (b) and (c) use weeks 1 and 3 as defined in Section~\ref{sec:weeks},
+whether or not they are partial. Row (e) uses the non-forced picks of the
+whole file. The ranking and row (f) use the rule of Section~\ref{sec:sealed}
+on the opening picks of the same file.
+\item \emph{Populations.} All drafters, and experienced drafters for row (d).
+\item \emph{Hits.} A row is a hit if its observed value, rounded to two
+decimals as in Table~\ref{tab:nau-forecast}, lies inside its interval,
+endpoints included. Row (f) has no interval. We report the ranking's
+agreement among all drafters and among experienced drafters, each with its
+95\% interval, beside the mean in row (f) and beside the contextual model and
+rarity first on the same packs, as in Section~\ref{sec:sealed}.
+\item \emph{Report.} We report every row, hit or miss.
+\end{enumerate}
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+We scored DraftFM, unchanged since \oosModelDate, on the three expansions
+released after it. It agrees with \oosHOBTopOneRound\%,
+\oosFRATopOneRound\% and \oosTRKTopOneRound\% of their picks. That is inside
+the range of the sets withheld during its development and \oosValGapMin{} to
+\oosValGapMax{} points below the sets it trained on. Its two published
+rankings named the drafter's opening pick in \oosHOBRankingRound\% and
+\oosFRARankingRound\% of packs, as often as the model that sees each drafter.
+Among all drafters the HOB ranking led five expert reviews and an app's pick
+order, and among experienced drafters one review led it.
+
+The weekly view shows where the gap to the trained sets comes from. On each
+new set agreement falls as the weeks go by. Meanwhile a table of the set's own
+pick rates keeps or raises its level and beats the model by
+\oosFirstPickOwnLeadMin{} to \oosFirstPickOwnLeadMax{} points at the opening
+pick. Thus the drafters' consensus on a new set forms within days and moves
+away from what the card text suggests, and a model that reads only card
+records cannot follow it. The natural next step is a model that also reads
+the first days of a set's picks. We leave it for later work.
+
+The forecast for \oosNAUName{} tests these readings with numbers that cannot
+be fit after the fact. If agreement on NAU rises from the first week to the
+third, row (c) of Table~\ref{tab:nau-forecast} misses, and the account of
+Section~\ref{sec:weeks} fails for NAU.
+
+\section*{Acknowledgments}
+
+Data from 17Lands.com (CC BY 4.0) and card data from Scryfall. Many thanks to
+the content-creators whose public pre-release evaluations are analyzed in
+Section~\ref{sec:sealed-hob}: Nizzahon, Andrew Quinn, An\v{z}e Mlakar,
+Marc Anderson, and NicolaiBolas. The
+software implementation, statistical analyses, and manuscript preparation
+were carried out with assistance from AI tools, OpenAI's Codex and
+Anthropic's Claude Code. All scientific decisions and the final prose are
+the author's, and responsibility for the results rests with the author
+alone. \emph{Magic: The Gathering} and its card images are property of
+Wizards of the Coast LLC; this independent research is not affiliated with
+or endorsed by Wizards of the Coast.
+
+\medskip
+\noindent I would also like to thank my wife, Sara, who has supported me on
+every journey in life, no matter how big or small.
+
+\appendix
+
+\section{Record}
+\label{app:record}
+
+Table~\ref{tab:record} lists every file behind this paper that a reader can
+check: the two rankings, the manifest published with each, the model and its
+card features, and the 17Lands draft files that we score. A
+reader can download each public file and compare its SHA-256 digest with the
+table. Both ranking manifests name the same model checkpoint and the same
+feature manifest by digest, so the rankings and every score in this paper come
+from one model. The earlier note is public at a fixed commit, given in its
+reference \citep{ward2026hob}.
+
+\begin{table}[tb]
+\centering
+\caption{Public record of the rankings, the model and the draft files.
+\oosnote{t11_record}}
+\label{tab:record}
+{\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{L{0.14\textwidth}L{0.27\textwidth}L{0.29\textwidth}L{0.22\textwidth}}
+\oostable{t11_record}
+\end{tabular}
+}
+\end{table}
+
+\section{Skill Inputs}
+\label{app:skill}
+
+The model reads two inputs that describe the drafter, a bucket of the game
+win rate and a bucket of the number of games played. Table~\ref{tab:skill}
+asks how much the scores in the body lean on them. Each pick is scored with
+(1) the drafter's own values, (2) the values of another draft of the same set
+and (3) the most common pair of the set. Nothing else changes, so the scores
+are paired pick by pick. Another draft's values lower agreement by
+\oosSkillPermutedDropMin{} to \oosSkillPermutedDropMax{} points, and the most
+common pair by \oosSkillConstantDropMin{} to \oosSkillConstantDropMax{}
+points. The model's first choice changes on \oosSkillChangedMin\% to
+\oosSkillChangedMax\% of picks, and the changes nearly cancel in agreement.
+So the results in the body rest on the cards and the pool, and the skill
+inputs move them by a fraction of a point. The first paper reports the same
+test with two more conditions, and retrains the model without the skill
+inputs \citep{ward2026draftfm}.
+
+% The last table is set in the text, so that the references can share its page.
+\medskip
+\noindent\begin{minipage}{\textwidth}
+\captionsetup{type=table}
+\centering
+\caption{Agreement and log loss when the skill inputs change.
+\oosnote{t10_skill_inputs}}
+\label{tab:skill}
+{\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{llrrrrrr}
+\oostable{t10_skill_inputs}
+\end{tabular}
+}
+\end{minipage}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

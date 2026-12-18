@@ -1,0 +1,23 @@
+\begin{thebibliography}{2}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Ward(2026{\natexlab{a}})]{ward2026draftfm}
+Brian Ward.
+\newblock {DraftFM}: A foundation model for day-zero drafting in {Magic: The
+  Gathering}.
+\newblock arXiv:2608.19568, 2026{\natexlab{a}}.
+\newblock URL \url{https://arxiv.org/abs/2608.19568}.
+
+\bibitem[Ward(2026{\natexlab{b}})]{ward2026hob}
+Brian Ward.
+\newblock {DraftFM} after release: First picks in {The Hobbit} and a preview of
+  {Reality Fracture}.
+\newblock Manuscript dated September 25, 2026.
+  \url{https://github.com/brianward92/mtga/blob/a79b88efd9e720f1a8ecef0413303486e1e42300/paper/draftfm_followup.pdf},
+  2026{\natexlab{b}}.
+
+\end{thebibliography}

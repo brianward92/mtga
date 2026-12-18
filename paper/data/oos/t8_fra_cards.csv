@@ -1,0 +1,12 @@
+name,rarity,forecast_rank,forecast_rank_in_rarity,offered,pick_rate,observed_rank,observed_rank_in_rarity
+"Garruk, Veiled Butcher",mythic,1,1,713,0.7180925666199158,20.0,11.0
+Ajani Unrelenting,mythic,2,2,738,0.983739837398374,2.0,2.0
+"Garruk, Curse Breaker",mythic,3,3,725,0.6496551724137931,27.0,14.0
+Ajani Resolute,mythic,4,4,704,0.1661931818181818,77.0,24.0
+Sphinx of False Conclusions,rare,5,1,1511,0.943084050297816,6.0,1.0
+Craterclaw Colossus,mythic,6,5,729,0.4032921810699588,44.0,18.0
+"The Theorist, Jace Beleren",mythic,7,6,774,0.9896640826873384,1.0,1.0
+Uldaros Theorix,mythic,8,7,686,0.9650145772594751,3.0,3.0
+"Chandra, Torch of Defiance",mythic,9,8,721,0.8183079056865464,13.0,9.0
+Guiding Hydra,rare,10,2,1441,0.7862595419847328,16.0,6.0
+Terminal Criticism,uncommon,49,1,3714,0.0021540118470651,221.0,98.0
