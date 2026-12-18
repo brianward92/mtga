@@ -1,0 +1,499 @@
+{
+  "result_date": "20261213",
+  "script": "scripts/eval_by_week.py",
+  "script_sha256": "3b6a19abe18388be54a109afbb847f4c882b9f594ac901f731444d3f50950775",
+  "evalproto_sha256": "bf3226e000f7095702510a0a184e7170fa60030b918ace56e6f120c53f0be1fb",
+  "model": "v20260809_final_d256",
+  "model_id": "_foundation/v20260809_final_d256",
+  "checkpoint_sha256": "9442f1deb45bbe697270b016b73676fc38c31597756014728e3daa729afc7fc5",
+  "min_dates": 7,
+  "min_picks": 20000,
+  "min_appearances": 20,
+  "window_days": 19,
+  "definitions": {
+    "day_index": "Calendar date of draft_time minus the earliest calendar date in the set's draft file. The earliest date is day 0.",
+    "week": "Week k holds day indices 7(k-1) to 7k-1.",
+    "first_date, last_date, n_dates": "The first and last calendar dates with rows in the cell, and the number of calendar dates with rows.",
+    "partial": "A week is partial if it has fewer than 7 calendar dates with data or fewer than 20,000 picks. Both counts are over all picks of the week. Every table carries that same flag.",
+    "top1": "Share of picks where the model's first choice is the drafter's pick. It is evalproto.top1, the mean of target_rank == 1. Forced picks count.",
+    "experienced": "Picks with wr_bucket >= 0.55 and n_games_bucket >= 100. It is evalproto.expert_slice.",
+    "non_forced": "Picks with pack_size >= 2. It is evalproto.non_forced.",
+    "top1_se": "Standard error of top-1 with drafts as the sampling unit. With n drafts it is sqrt(n / (n - 1) * sum of r^2) / picks, where r is a draft's hits minus top-1 times its picks.",
+    "log_loss": "Mean of the log_loss column of the predictions. Each value is minus the natural log of the model's probability of the drafter's pick, stored in single precision.",
+    "mean_top_prob": "Mean probability the model gives its own first choice.",
+    "uniform_chance": "Mean of 1 / pack_size, the top-1 of a uniform random pick.",
+    "pick_tables": "first_pick_by_week.csv covers the first pick of the draft, which is pack_number 0 and pick_number 0. Both count from 0. second_pick_by_week.csv covers pack_number 0 and pick_number 1. Each draft gives one row. A set whose draft file holds that row for fewer than half of its drafts has no rows in that table.",
+    "fit_score_split": "Drafts are split by int(sha1(draft_id).hexdigest(), 16) % 2. The fit half is 0 and the score half is 1.",
+    "pick_rate": "Pick rate of a card = (times it was picked at that position) / (packs at that position that contained it), counted over a set of fit rows. A card with fewer than 20 fit appearances gets rate 0. A pack with two copies of a card counts once.",
+    "baseline": "A baseline predicts the card in the pack with the highest pick rate. Ties split fractionally, so a hit among m tied cards scores 1/m.",
+    "own_week_top1": "Rates fit on the fit half of week k and scored on the score half of week k.",
+    "week1_frozen_top1": "Rates fit on the fit half of week 1 and scored on the score half of week k.",
+    "own_week_equal_n_top1": "Own-week rates refit on the same number of drafts in every week. N is the smallest fit half among the set's full weeks at that position, given in equal_n_fit_picks. Each week uses its first N fit-half drafts in increasing order of int(sha1(draft_id).hexdigest(), 16). A week with fewer than N fit-half drafts has no value. N is 0 when the set has no full week.",
+    "draftfm_top1, draftfm_top1_score_half": "The model's top-1 on all rows of the week at that position, and on the score half alone.",
+    "draftfm_se, own_week_se, week1_frozen_se": "Standard errors on the score half, sqrt(sample variance / rows).",
+    "uniform_chance_score_half": "Mean of 1 / pack_size over the score half.",
+    "cards_with_20_fit_appearances": "Cards with at least 20 appearances in the week's fit half.",
+    "same_window": "same_window.csv holds each out-of-sample set over day indices 0 to 18, the first 19 days. Its columns follow the definitions above."
+  },
+  "sets": [
+    {
+      "set": "MSH",
+      "sample": "in",
+      "format": "PremierDraft",
+      "predictions_file": "predictions.parquet",
+      "predictions_sha256": "eb3b0af8673b4dbd6fc14530eb996f82fc6ef54a07091b9c3085342e8d6f949d",
+      "drafts_file": "draft_data_public.MSH.PremierDraft.csv.gz",
+      "drafts_sha256": "013df16b8994534f69ed63c87ab684acafc5f4cbe82982264b0fc111dbb2183a",
+      "scoring_record": "prediction_summary.json",
+      "n_picks": 1607786,
+      "n_drafts": 38281,
+      "draft_file_rows": 1607786,
+      "first_date": "2026-06-23",
+      "last_date": "2026-07-04",
+      "n_dates": 12,
+      "day_span": 12,
+      "dates_without_rows": [],
+      "weeks": 2,
+      "full_weeks": [
+        1
+      ],
+      "first_pick_rows": 38281,
+      "second_pick_rows": 38281,
+      "overall": [
+        {
+          "slice": "all",
+          "picks": "all_picks",
+          "n_picks": 1607786,
+          "top1": 0.6711782538223371
+        },
+        {
+          "slice": "all",
+          "picks": "non_forced",
+          "n_picks": 1492957,
+          "top1": 0.6458873229436615
+        },
+        {
+          "slice": "expert",
+          "picks": "all_picks",
+          "n_picks": 264011,
+          "top1": 0.6915280045149634
+        },
+        {
+          "slice": "expert",
+          "picks": "non_forced",
+          "n_picks": 245154,
+          "top1": 0.6678006477561044
+        }
+      ],
+      "published_metrics": null,
+      "published_metrics_sha256": null
+    },
+    {
+      "set": "SOS",
+      "sample": "in",
+      "format": "PremierDraft",
+      "predictions_file": "predictions.parquet",
+      "predictions_sha256": "931da6b626b4177699fa0befbc7274dbf7457eef9ee5bf41cb22a17e61934d7b",
+      "drafts_file": "draft_data_public.SOS.PremierDraft.csv.gz",
+      "drafts_sha256": "df6220d8941e99b7264a54a7a7427096246ee6510057a83d4c9424b472761853",
+      "scoring_record": "prediction_summary.json",
+      "n_picks": 4515041,
+      "n_drafts": 107502,
+      "draft_file_rows": 4515041,
+      "first_date": "2026-04-21",
+      "last_date": "2026-06-02",
+      "n_dates": 43,
+      "day_span": 43,
+      "dates_without_rows": [],
+      "weeks": 7,
+      "full_weeks": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "first_pick_rows": 107499,
+      "second_pick_rows": 107502,
+      "overall": [
+        {
+          "slice": "all",
+          "picks": "all_picks",
+          "n_picks": 4515041,
+          "top1": 0.6901904102310478
+        },
+        {
+          "slice": "all",
+          "picks": "non_forced",
+          "n_picks": 4192571,
+          "top1": 0.6663615237523706
+        },
+        {
+          "slice": "expert",
+          "picks": "all_picks",
+          "n_picks": 1380235,
+          "top1": 0.7089213068789011
+        },
+        {
+          "slice": "expert",
+          "picks": "non_forced",
+          "n_picks": 1281655,
+          "top1": 0.6865326472412623
+        }
+      ],
+      "published_metrics": null,
+      "published_metrics_sha256": null
+    },
+    {
+      "set": "TMT",
+      "sample": "in",
+      "format": "PremierDraft",
+      "predictions_file": "predictions.parquet",
+      "predictions_sha256": "9a290aece46615937dddcf3ee09f4a9f33611aabaa462162035095685f175a6b",
+      "drafts_file": "draft_data_public.TMT.PremierDraft.csv.gz",
+      "drafts_sha256": "7819ed6532a3b2329b1d2e0f24aed6e21306d6744b3dcc7a96329644a0bd090c",
+      "scoring_record": "prediction_summary.json",
+      "n_picks": 1318191,
+      "n_drafts": 32151,
+      "draft_file_rows": 1318191,
+      "first_date": "2026-03-03",
+      "last_date": "2026-04-04",
+      "n_dates": 33,
+      "day_span": 33,
+      "dates_without_rows": [],
+      "weeks": 5,
+      "full_weeks": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "first_pick_rows": 0,
+      "second_pick_rows": 32151,
+      "overall": [
+        {
+          "slice": "all",
+          "picks": "all_picks",
+          "n_picks": 1318191,
+          "top1": 0.695363570226166
+        },
+        {
+          "slice": "all",
+          "picks": "non_forced",
+          "n_picks": 1221308,
+          "top1": 0.6711976012602882
+        },
+        {
+          "slice": "expert",
+          "picks": "all_picks",
+          "n_picks": 329312,
+          "top1": 0.7153307501700515
+        },
+        {
+          "slice": "expert",
+          "picks": "non_forced",
+          "n_picks": 305113,
+          "top1": 0.6927531766919142
+        }
+      ],
+      "published_metrics": null,
+      "published_metrics_sha256": null
+    },
+    {
+      "set": "ECL",
+      "sample": "in",
+      "format": "PremierDraft",
+      "predictions_file": "predictions.parquet",
+      "predictions_sha256": "425be23e7b98a4c04aa214f9e6dcc33cfee5ab7ed153a3e5a33608689f1f69ff",
+      "drafts_file": "draft_data_public.ECL.PremierDraft.csv.gz",
+      "drafts_sha256": "77d14502147241bf5fff65abe7bdfdda5e18e90ece3f935316447386112bc876",
+      "scoring_record": "prediction_summary.json",
+      "n_picks": 3773021,
+      "n_drafts": 99290,
+      "draft_file_rows": 3773021,
+      "first_date": "2026-01-20",
+      "last_date": "2026-03-05",
+      "n_dates": 45,
+      "day_span": 45,
+      "dates_without_rows": [],
+      "weeks": 7,
+      "full_weeks": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "first_pick_rows": 1,
+      "second_pick_rows": 99290,
+      "overall": [
+        {
+          "slice": "all",
+          "picks": "all_picks",
+          "n_picks": 3773021,
+          "top1": 0.69122276287357
+        },
+        {
+          "slice": "all",
+          "picks": "non_forced",
+          "n_picks": 3475149,
+          "top1": 0.6647559572265822
+        },
+        {
+          "slice": "expert",
+          "picks": "all_picks",
+          "n_picks": 982224,
+          "top1": 0.7108327631986187
+        },
+        {
+          "slice": "expert",
+          "picks": "non_forced",
+          "n_picks": 904679,
+          "top1": 0.6860466530117312
+        }
+      ],
+      "published_metrics": null,
+      "published_metrics_sha256": null
+    },
+    {
+      "set": "TLA",
+      "sample": "in",
+      "format": "PremierDraft",
+      "predictions_file": "predictions.parquet",
+      "predictions_sha256": "dd857be3ac26b113260a1be99532b4e4e4e9089fb2a3e57f2f25764e9865ea15",
+      "drafts_file": "draft_data_public.TLA.PremierDraft.csv.gz",
+      "drafts_sha256": "e4a801b12cbe3d711dce7d92bd2d256db64e0be18d22da14b477d512567627bb",
+      "scoring_record": "prediction_summary.json",
+      "n_picks": 4214513,
+      "n_drafts": 102793,
+      "draft_file_rows": 4214513,
+      "first_date": "2025-11-18",
+      "last_date": "2025-12-31",
+      "n_dates": 44,
+      "day_span": 44,
+      "dates_without_rows": [],
+      "weeks": 7,
+      "full_weeks": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "first_pick_rows": 0,
+      "second_pick_rows": 102793,
+      "overall": [
+        {
+          "slice": "all",
+          "picks": "all_picks",
+          "n_picks": 4214513,
+          "top1": 0.6819955235634579
+        },
+        {
+          "slice": "all",
+          "picks": "non_forced",
+          "n_picks": 3906134,
+          "top1": 0.6568899070026784
+        },
+        {
+          "slice": "expert",
+          "picks": "all_picks",
+          "n_picks": 1371532,
+          "top1": 0.7005735192470901
+        },
+        {
+          "slice": "expert",
+          "picks": "non_forced",
+          "n_picks": 1271176,
+          "top1": 0.6769345865560709
+        }
+      ],
+      "published_metrics": null,
+      "published_metrics_sha256": null
+    },
+    {
+      "set": "HOB",
+      "sample": "out",
+      "format": "PremierDraft",
+      "predictions_file": "predictions.parquet",
+      "predictions_sha256": "374075c073d20df4891525695878698f7a8fa8628f8a1ed1cc0b33c66a33a54e",
+      "drafts_file": "draft_data_public.HOB.PremierDraft.csv.gz",
+      "drafts_sha256": "e4388244f7b0678f45b6c665126e54d9ec3e2c465d11be5b20a8faefd3e4015f",
+      "scoring_record": "prediction_summary.json",
+      "n_picks": 1833289,
+      "n_drafts": 43650,
+      "draft_file_rows": 1833289,
+      "first_date": "2026-08-11",
+      "last_date": "2026-08-29",
+      "n_dates": 19,
+      "day_span": 19,
+      "dates_without_rows": [],
+      "weeks": 3,
+      "full_weeks": [
+        1,
+        2
+      ],
+      "first_pick_rows": 43650,
+      "second_pick_rows": 43650,
+      "overall": [
+        {
+          "slice": "all",
+          "picks": "all_picks",
+          "n_picks": 1833289,
+          "top1": 0.5733885928514272
+        },
+        {
+          "slice": "all",
+          "picks": "non_forced",
+          "n_picks": 1702350,
+          "top1": 0.5405750873792111
+        },
+        {
+          "slice": "expert",
+          "picks": "all_picks",
+          "n_picks": 289884,
+          "top1": 0.5611072015012901
+        },
+        {
+          "slice": "expert",
+          "picks": "non_forced",
+          "n_picks": 269178,
+          "top1": 0.5273462170013894
+        }
+      ],
+      "published_metrics": "docs/results/hob_model_20260927/metrics.csv",
+      "published_metrics_sha256": "9336ce1201fe77c08c5e13ac1683332576b69a9e2f09c42a98764f8b0f4947ac"
+    },
+    {
+      "set": "FRA",
+      "sample": "out",
+      "format": "PremierDraft",
+      "predictions_file": "predictions.parquet",
+      "predictions_sha256": "bdd320967ffc351e2786898f0c8526a657d99051a334a96f9033196d863030c7",
+      "drafts_file": "draft_data_public.FRA.PremierDraft.csv.gz",
+      "drafts_sha256": "02d7b2b735448768f6e4c1545b31c545015757f22024b17411aa4921a4c8ed22",
+      "scoring_record": "prediction_summary.json",
+      "n_picks": 3430369,
+      "n_drafts": 81677,
+      "draft_file_rows": 3430369,
+      "first_date": "2026-09-29",
+      "last_date": "2026-11-01",
+      "n_dates": 33,
+      "day_span": 34,
+      "dates_without_rows": [
+        "2026-10-05"
+      ],
+      "weeks": 5,
+      "full_weeks": [
+        2,
+        3,
+        4
+      ],
+      "first_pick_rows": 81674,
+      "second_pick_rows": 81677,
+      "overall": [
+        {
+          "slice": "all",
+          "picks": "all_picks",
+          "n_picks": 3430369,
+          "top1": 0.532207759573387
+        },
+        {
+          "slice": "all",
+          "picks": "non_forced",
+          "n_picks": 3185328,
+          "top1": 0.4962214252347011
+        },
+        {
+          "slice": "expert",
+          "picks": "all_picks",
+          "n_picks": 753811,
+          "top1": 0.5271228464429413
+        },
+        {
+          "slice": "expert",
+          "picks": "non_forced",
+          "n_picks": 699958,
+          "top1": 0.49074087302381
+        }
+      ],
+      "published_metrics": "docs/results/fra_model_20261212/metrics.csv",
+      "published_metrics_sha256": "a2496bab14b99721855a7cd3cb908a4086b069b3b52aea2392b4f6d428176f3a"
+    },
+    {
+      "set": "TRK",
+      "sample": "out",
+      "format": "PremierDraft",
+      "predictions_file": "predictions.parquet",
+      "predictions_sha256": "0cb7aa47e6955a3926914be45bf0a7be687bb9a4f6eb3ba22966d2a56ad5252e",
+      "drafts_file": "draft_data_public.TRK.PremierDraftCombined.PremierDraft-rows.csv.gz",
+      "drafts_sha256": "5a6879e181129dfaff1e1defbdbc1dff6d7512b123db85674ed3fed8d5e1d43b",
+      "scoring_record": "prediction_summary.json",
+      "n_picks": 1530238,
+      "n_drafts": 36435,
+      "draft_file_rows": 1530238,
+      "first_date": "2026-11-10",
+      "last_date": "2026-12-05",
+      "n_dates": 26,
+      "day_span": 26,
+      "dates_without_rows": [],
+      "weeks": 4,
+      "full_weeks": [
+        1,
+        2,
+        3
+      ],
+      "first_pick_rows": 36435,
+      "second_pick_rows": 36435,
+      "overall": [
+        {
+          "slice": "all",
+          "picks": "all_picks",
+          "n_picks": 1530238,
+          "top1": 0.559301232880114
+        },
+        {
+          "slice": "all",
+          "picks": "non_forced",
+          "n_picks": 1420964,
+          "top1": 0.5254109182217143
+        },
+        {
+          "slice": "expert",
+          "picks": "all_picks",
+          "n_picks": 318897,
+          "top1": 0.5580391160782322
+        },
+        {
+          "slice": "expert",
+          "picks": "non_forced",
+          "n_picks": 296127,
+          "top1": 0.5240555572440203
+        }
+      ],
+      "published_metrics": "docs/results/trk_model_20261212/metrics.csv",
+      "published_metrics_sha256": "b22c7d0651576a54a3b5c8967a5c8644a17e42f128d2760eda66a47e081a8193"
+    }
+  ],
+  "rows": {
+    "top1_by_week.csv": 40,
+    "top1_by_week_nonforced.csv": 40,
+    "first_pick_by_week.csv": 21,
+    "second_pick_by_week.csv": 40,
+    "same_window.csv": 3
+  },
+  "python": "3.12.14",
+  "numpy": "2.5.1",
+  "pandas": "3.0.5",
+  "pyarrow": "25.0.0",
+  "outputs_sha256": {
+    "top1_by_week.csv": "efda29c62ae577e6c7de2ee22a95cf72109e8307138a01439de18228ad881337",
+    "top1_by_week_nonforced.csv": "59b5b78e4d99634a230c74b4db61b604b8a7c2b6cbd174a0ceb7b1bf303a3b0b",
+    "first_pick_by_week.csv": "dbf5029ce060decd91c6e12ef6487bcecc3e39dabdc2ff105e8cde84b221e853",
+    "second_pick_by_week.csv": "42227fc474b877d736932762a7fa63d7893ddcb8fcab72eaf0e2ff50769886d5",
+    "same_window.csv": "275250933e15b65068487ecdb242df59f2546b52abf523784075b0e97fe285bb"
+  }
+}

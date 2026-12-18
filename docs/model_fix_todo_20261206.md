@@ -1,4 +1,4 @@
-# Draft model fix: TODO (2026-12-06, revised 2026-12-12)
+# Draft model fix: TODO (2026-12-06, revised 2026-12-13)
 
 Brian has stopped playing. The goal is a correct, current model, and new
 features are out of scope. `TODO.md` is Git-ignored (commit f115545), so this
@@ -43,6 +43,27 @@ picks. The evaluator excluded no row of any scored file.
   DraftFM is third of eight predictors, and second of the seven prerelease
   forecasts. On all players it scores 0.506: second of eight, behind only
   the HOB-trained model.
+- Agreement by week since release moves in opposite directions in and out
+  of sample ([`results/by_week_20261213/`](results/by_week_20261213/),
+  PremierDraft, all picks through each set's last full week, including
+  FRA's six-day first week). On the two later sets the
+  model never saw, top-1 falls: FRA 55.6%, 53.2%, 51.7%, 51.0% and TRK
+  56.6%, 55.8%, 55.1%. On four sets in its training list it rises by about
+  two points after week 1 and then stays flat: TLA 66.5% to 68.9%, ECL
+  67.8% to 70.3%, TMT 68.3% to 70.3%, SOS 67.9% to 69.9%. Each weekly
+  figure has a standard error of about 0.1 points with drafts as the
+  sampling unit. A second implementation reproduced every cell.
+- The sets do not get harder to predict. On first picks, a pick-rate table
+  refitted on each week's own drafts and scored on held-out drafts of the
+  same week holds or improves (FRA 60.3% to 66.2%), while the frozen model
+  falls (FRA 48.7% to 45.0%). Out of sample that table beats the model by
+  9 to 21 points at the first pick. On SOS, a training set, the two are
+  within 1.5 points. So drafters open a new set close to the model's
+  ordering and move to a consensus the model has not seen.
+- Only SOS has multiple full weeks of in-sample first picks. MSH has one
+  full week, and the public TLA, TMT and ECL files carry no first-pick rows.
+- `sets/index.json` lists ECL at 14 picks per pack. The ECL draft file has
+  13.
 - 17Lands moved its public files from the `17lands-public` S3 bucket to
   `https://data.17landscapes.com/analysis_data` in November 2026 and kept
   the paths. The old bucket answered 403 for every file requested on
@@ -96,11 +117,12 @@ picks. The evaluator excluded no row of any scored file.
 
 - [x] 1. Restore data access.
 - [x] 2. Score FRA and TRK.
-- [ ] 3. Decide on a retrain from the three-set table above. A retrain is
-  runbook section (e): a new version tag, a comparison against
-  `v20260809_final_d256` with `paired_bootstrap_diff` on the same drafts,
-  then every set bundle rebuilt against the new model and committed with the
-  model folder and `sets/index.json`. See Blockers.
+- [x] 3. Decide on a retrain. Decision (Brian, 2026-12-13): no retrain.
+  Agreement does not fall with time since the training cutoff (TRK scores
+  above FRA), and the gap to the in-sample level is knowledge of the new
+  set's own consensus, which a refit on older sets cannot supply. Using a
+  new set's first picks to close that gap is follow-on research and is not
+  scheduled here.
 - [ ] 4. Write the next follow-up note with the FRA result
   ([`set_followup_template.md`](set_followup_template.md)), and seal a
   forecast for the next set before its release.
@@ -115,7 +137,8 @@ Not scheduled:
 
 ## Blockers
 
-A retrain is blocked on this Mac:
+No retrain is planned (see action 3). For the record, one would be blocked
+on this Mac:
 
 - The training corpus is not here. The raw directory holds draft files for
   MSH, FRA and TRK only, and there are no shards. The corpus download from
