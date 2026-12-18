@@ -193,7 +193,15 @@ function isOverlayContentWanted(): boolean { return wantsOverlayContent(currentO
 
 function areBadgesLive(): boolean { return badgesAreLive(currentOverlayActivity()) }
 
+let lastOverlayActivity = ''
 function syncOverlay(): void {
+  const activity = currentOverlayActivity()
+  const visible = activity.overlayAvailable && overlay?.isVisible()
+  const snapshot = JSON.stringify({ ...activity, visible })
+  if (snapshot !== lastOverlayActivity) {
+    lastOverlayActivity = snapshot
+    console.log('[DBG] activity', snapshot)
+  }
   overlayGeometrySync.sync()
 }
 
