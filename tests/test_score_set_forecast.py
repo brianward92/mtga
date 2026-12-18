@@ -59,7 +59,9 @@ def setup(tmp_path, scorer, monkeypatch):
         "config": {"sets": [["HOB", "PremierDraft"]]},
     }
     write_json(export / "meta.json", meta)
-    manifest = write_json(tmp_path / "featurizer_manifest.json", {"content_hash": "m" * 64})
+    manifest = write_json(
+        tmp_path / "featurizer_manifest.json", {"content_hash": "m" * 64}
+    )
     # The real hash covers the featurizer's settings. The stub only needs a match.
     monkeypatch.setattr(scorer.featurize, "content_hash", lambda m: "f" * 64)
     seal = write_json(
@@ -109,7 +111,9 @@ def test_without_the_checkpoint_the_export_is_verified_and_said_so(setup, scorer
     assert "its 5 files match" in verification["statement"]
 
 
-def test_with_the_checkpoint_nothing_else_is_checked_or_recorded(setup, scorer, tmp_path):
+def test_with_the_checkpoint_nothing_else_is_checked_or_recorded(
+    setup, scorer, tmp_path
+):
     args, _ = setup
     checkpoint = tmp_path / "best.pt"
     checkpoint.write_bytes(b"weights")

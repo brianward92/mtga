@@ -794,7 +794,9 @@ def test_non_draft_and_unreleased_sets_get_a_caveat_not_numbers(tree, capsys):
     assert seal["command"] == (
         "PYTHONPATH=. .venv/bin/python scripts/fetch_set_cards.py --set NEW --count"
     )
-    assert any('section (g) "Seal a forecast before release"' in x for x in seal["lines"])
+    assert any(
+        'section (g) "Seal a forecast before release"' in x for x in seal["lines"]
+    )
     assert _commands(steps) == _commands(_steps(tree, "NEW")[1])
     released = _steps(tree, "NEW", today=TODAY)[1]
     assert not any("fetch_set_cards" in (s["command"] or "") for s in released)

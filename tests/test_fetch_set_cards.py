@@ -307,12 +307,17 @@ def test_a_listing_that_does_not_add_up_is_refused(tmp_path):
     # Paging that cannot be trusted.
     endless = {**good, third: {**good[third], "has_more": True, "next_page": first}}
     attempt(endless, "does not end", fetch.FetchError)
-    blind = {**good, second: {k: v for k, v in good[second].items() if k != "next_page"}}
+    blind = {
+        **good,
+        second: {k: v for k, v in good[second].items() if k != "next_page"},
+    }
     attempt(blind, "has_more is set with no next_page", fetch.FetchError)
     away = {**good, first: {**good[first], "next_page": "https://example.com/x?page=2"}}
     attempt(away, "next_page leaves the search endpoint", fetch.FetchError)
     attempt({**good, second: 503}, "HTTP 503 from", fetch.FetchError)
-    attempt({**good, second: {"object": "card"}}, "did not return a list", fetch.FetchError)
+    attempt(
+        {**good, second: {"object": "card"}}, "did not return a list", fetch.FetchError
+    )
 
     # No such set, and a query with no cards.
     absent = {k: v for k, v in good.items() if k != fetch.set_url("TST")}
@@ -409,16 +414,29 @@ def test_replay_rebuilds_the_list_from_saved_pages(tmp_path, capsys):
     with pytest.raises(fetch.FetchError, match="no saved response for .*set%3Aplst"):
         replay(tmp_path / "b", extra="plst=set:plst")
     with pytest.raises(fetch.FetchError, match="no saved response for .*sets/nau"):
-        fetch.main(["--set", "nau", "--out-dir", str(tmp_path / "c"), "--replay", str(first)])
+        fetch.main(
+            ["--set", "nau", "--out-dir", str(tmp_path / "c"), "--replay", str(first)]
+        )
     sidecar.write_text(json.dumps({k: v for k, v in meta.items() if "_at" not in k}))
     with pytest.raises(fetch.FetchError, match="tst_page2.json records no retrieval"):
         replay(tmp_path / "d")
     sidecar.write_text(json.dumps(meta))
     (first / "tst_page3.json").write_bytes(b'{"object":"list","data":[]}')
-    with pytest.raises(fetch.FetchError, match="tst_page3.json differs from the sha256"):
+    with pytest.raises(
+        fetch.FetchError, match="tst_page3.json differs from the sha256"
+    ):
         replay(tmp_path / "e")
     with pytest.raises(FileNotFoundError, match="no saved responses"):
-        fetch.main(["--set", "tst", "--out-dir", str(tmp_path / "f"), "--replay", str(again / "x")])
+        fetch.main(
+            [
+                "--set",
+                "tst",
+                "--out-dir",
+                str(tmp_path / "f"),
+                "--replay",
+                str(again / "x"),
+            ]
+        )
     for name in "bcdef":
         assert not (tmp_path / name).exists()
 
@@ -440,7 +458,11 @@ def test_http_get_sends_a_generic_client_name_and_reads_errors(monkeypatch):
         seen.append((request, timeout))
         if "missing" in request.full_url:
             raise urllib.error.HTTPError(
-                request.full_url, 404, "Not Found", {}, io.BytesIO(b'{"details":"none"}')
+                request.full_url,
+                404,
+                "Not Found",
+                {},
+                io.BytesIO(b'{"details":"none"}'),
             )
         if "down" in request.full_url:
             raise urllib.error.URLError("no route")

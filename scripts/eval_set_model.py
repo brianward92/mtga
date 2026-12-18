@@ -239,9 +239,7 @@ def build_assets(
                 f"{Path(source).name}"
             )
         asset_names[asset_names.index(asset_name)] = draft_name
-    missing = [
-        n for n, i in zip(names, hob.asset_indices(names, asset_names)) if i < 0
-    ]
+    missing = [n for n, i in zip(names, hob.asset_indices(names, asset_names)) if i < 0]
     basics = [n for n in missing if n in hob.BASICS]
     extras = []
     for path in extra_assets:
@@ -434,9 +432,7 @@ def verify_export(model, meta, digests, manifest_path=None):
     missing = sorted(set(digests) - set(recorded))
     if missing:
         if manifest_path:
-            raise ValueError(
-                f"{path.name} records no digest for {', '.join(missing)}"
-            )
+            raise ValueError(f"{path.name} records no digest for {', '.join(missing)}")
         return unverified
     for name, digest in recorded.items():
         target = model / name

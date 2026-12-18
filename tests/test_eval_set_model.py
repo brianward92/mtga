@@ -713,9 +713,7 @@ def test_report_refuses_to_replace_a_different_result(
 ):
     dated = {"fetched_at": "2026-01-02T03:04:05"}
     for event in ("PremierDraft", "TradDraft"):
-        write_drafts(
-            paths.raw_dataset_path("draft", "TST", event), dated, event=event
-        )
+        write_drafts(paths.raw_dataset_path("draft", "TST", event), dated, event=event)
     out = stubbed / "tst_model_20260102"
     run(model_dir, "--set", "TST", "all")
     first = {p.name: p.read_bytes() for p in out.iterdir()}
