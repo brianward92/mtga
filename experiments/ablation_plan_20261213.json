@@ -1,0 +1,64 @@
+[
+  {
+    "name": "baseline",
+    "switches": {},
+    "seed": 17,
+    "width": 256,
+    "note": "the August d=256 recipe and seed"
+  },
+  {
+    "name": "tag_embed_32",
+    "switches": {
+      "tag_embed_dim": 32
+    },
+    "seed": 17,
+    "width": 256
+  },
+  {
+    "name": "no_skill",
+    "switches": {
+      "no_skill": true
+    },
+    "seed": 17,
+    "width": 256
+  },
+  {
+    "name": "baseline_seed18",
+    "switches": {},
+    "seed": 18,
+    "width": 256,
+    "note": "second seed, compared with baseline"
+  },
+  {
+    "name": "no_interaction",
+    "switches": {
+      "no_interaction": true
+    },
+    "seed": 17,
+    "width": 256
+  },
+  {
+    "name": "no_text",
+    "switches": {
+      "no_text": true
+    },
+    "seed": 17,
+    "width": 256
+  },
+  {
+    "name": "no_pool",
+    "switches": {
+      "no_pool": true
+    },
+    "seed": 17,
+    "width": 256
+  },
+  {
+    "name": "no_context",
+    "switches": {
+      "no_context": true
+    },
+    "seed": 17,
+    "width": 256
+  }
+]
