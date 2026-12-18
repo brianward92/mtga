@@ -12,11 +12,9 @@ import argparse
 import json
 from pathlib import Path
 
-import torch
-
 from mtga.foundation import evalproto, predict
-from mtga.foundation.model import DraftFM
-from mtga.lands import corpus, paths
+from mtga.foundation.export import load_checkpoint
+from mtga.lands import corpus
 
 
 def create_parser():
@@ -37,15 +35,7 @@ def create_parser():
 
 
 def load_model(run_dir):
-    checkpoint = torch.load(
-        Path(run_dir) / "best.pt", map_location="cpu", weights_only=False
-    )
-    config = checkpoint["config"]
-    # feat dim from any shard is constant; infer from state dict instead.
-    feat_dim = checkpoint["model"]["card_encoder.net.0.weight"].shape[0]
-    model = DraftFM(feat_dim, config["d_model"], config["dropout"], config["set_ctx"])
-    model.load_state_dict(checkpoint["model"])
-    return model, checkpoint
+    return load_checkpoint(Path(run_dir) / "best.pt")
 
 
 def main():

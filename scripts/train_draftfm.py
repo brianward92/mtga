@@ -5,6 +5,11 @@ train_draftfm.py --name f_dev --holdout BRO,TMT,SOS
 train_draftfm.py --name s1 --sets NEO
 train_draftfm.py --name a_notext --holdout BRO,TMT,SOS --no-text
 train_draftfm.py --name a_extras --holdout BRO,TMT,SOS --extras VOW.QuickDraft
+train_draftfm.py --name a_noskill --holdout BRO,FDN,MSH --no-set-ctx --no-skill
+
+Architecture ablations (all off by default, each saved in the run config):
+--no-skill, --no-interaction, --no-pool, --no-context, --tag-embed-dim K.
+mtga/foundation/model.py says what each one removes.
 """
 
 import argparse
@@ -58,6 +63,34 @@ def create_parser():
         help="ablation: train on expert picks only",
     )
     parser.add_argument(
+        "--no-skill",
+        action="store_true",
+        help="ablation: win-rate and games ids fixed to the missing id 255",
+    )
+    parser.add_argument(
+        "--no-interaction",
+        action="store_true",
+        help="ablation: scorer drops the candidate * pool product",
+    )
+    parser.add_argument(
+        "--no-pool",
+        action="store_true",
+        help="ablation: no pool tower, the scorer sees candidate and context",
+    )
+    parser.add_argument(
+        "--no-context",
+        action="store_true",
+        help="ablation: no context vector in the scorer (needs --no-set-ctx)",
+    )
+    parser.add_argument(
+        "--tag-embed-dim",
+        type=int,
+        default=0,
+        metavar="K",
+        help="ablation: subtype and keyword slots pass through a learned "
+        "map to K numbers (0 = off)",
+    )
+    parser.add_argument(
         "--init-from", default="", help="checkpoint path: fine-tune from these weights"
     )
     parser.add_argument("--sampling-alpha", type=float, default=0.5)
@@ -69,7 +102,12 @@ def create_parser():
 
 
 def main():
-    args = create_parser().parse_args()
+    parser = create_parser()
+    args = parser.parse_args()
+    if args.no_context and args.set_ctx:
+        parser.error("--no-context needs --no-set-ctx")
+    if args.tag_embed_dim < 0:
+        parser.error("--tag-embed-dim must be 0 or more")
     if args.sets:
         requested = [s.strip().upper() for s in args.sets.split(",")]
         pairs = corpus.corpus_jobs(requested)
@@ -114,6 +152,11 @@ def main():
         no_text=args.no_text,
         skill_filter=args.skill_filter,
         init_from=args.init_from,
+        no_skill=args.no_skill,
+        no_interaction=args.no_interaction,
+        no_pool=args.no_pool,
+        no_context=args.no_context,
+        tag_embed_dim=args.tag_embed_dim,
     )
     record = train(config)
     print(

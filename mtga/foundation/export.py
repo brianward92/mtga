@@ -48,7 +48,7 @@ import torch.nn as nn
 
 from mtga.foundation import runlog
 from mtga.foundation.dataset import PAD, POOL_COUNT_CAP
-from mtga.foundation.model import DraftFM, position_features
+from mtga.foundation.model import build_model, position_features, state_feat_dim
 
 OPSET = 18
 VALIDATION_TOLERANCE = 1e-4
@@ -177,11 +177,8 @@ class _ScorerGraphNoCtx(nn.Module):
 def load_checkpoint(checkpoint_path):
     """(model.eval() on CPU, checkpoint dict) from a training best.pt."""
     checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
-    config = checkpoint["config"]
-    feat_dim = checkpoint["model"]["card_encoder.net.0.weight"].shape[0]
-    model = DraftFM(
-        feat_dim, config["d_model"], config["dropout"], config.get("set_ctx", True)
-    )
+    config = {"set_ctx": True, **checkpoint["config"]}
+    model = build_model(state_feat_dim(checkpoint["model"]), config)
     model.load_state_dict(checkpoint["model"])
     model.eval()
     return model, checkpoint
@@ -190,6 +187,15 @@ def load_checkpoint(checkpoint_path):
 def export_graphs(model, out_dir):
     """Write card_encoder.onnx + scorer.onnx (+ set_encoder.onnx when
     model.set_ctx) + constants.npz. Returns (feat_dim, d)."""
+    # The hand-written scorer graphs always use skill, pool and context.
+    if (
+        model.no_skill
+        or model.no_interaction
+        or model.no_pool
+        or model.no_context
+        or model.card_encoder.tag_embed_dim
+    ):
+        raise ValueError("ONNX export does not support architecture ablations")
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     feat_dim = model.card_encoder.net[1].in_features

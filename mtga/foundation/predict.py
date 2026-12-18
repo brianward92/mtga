@@ -72,9 +72,8 @@ def foundation_predictions(
     assets = np.load(d / "features.npz")
     matrix = assets["features"].astype(np.float32)
     # Match the model's expected feature width (no-text ablations use 391).
-    # Sized from the input-LayerNorm weight: ManualLayerNorm (post-M4-Max
-    # fix) has no normalized_shape attribute.
-    expected = model.card_encoder.net[0].weight.shape[0]
+    # A tag embedding can change the width before the first LayerNorm.
+    expected = model.card_encoder.feat_dim
     if matrix.shape[1] != expected:
         # The ONLY legitimate mismatch: a no-text (structured-only) model
         # scored on a structured+text table -> drop the trailing text block.

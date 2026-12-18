@@ -11,14 +11,18 @@ Safety rails (mandatory, from the Apple-Silicon stack research):
 import json
 import math
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 
 import numpy as np
 import torch
 
 from mtga.foundation import runlog
 from mtga.foundation.dataset import PAD, Shard, shard_dir
-from mtga.foundation.model import DraftFM, masked_cross_entropy, position_features
+from mtga.foundation.model import (
+    build_model,
+    masked_cross_entropy,
+    position_features,
+)
 from mtga.lands import paths
 
 LOG_EVERY = 50
@@ -48,10 +52,49 @@ class TrainConfig:
     no_text: bool = False  # ablation: drop the 384-d text embedding block
     skill_filter: bool = False  # ablation: expert picks only (old v1 recipe)
     init_from: str = ""  # checkpoint path: fine-tune mode (loads weights first)
+    # Architecture ablations. See the docstring of mtga/foundation/model.py.
+    no_skill: bool = False  # drafter ids fixed to the missing id 255
+    no_interaction: bool = False  # scorer drops candidate * pool
+    no_pool: bool = False  # no pool tower, the scorer sees candidate + context
+    no_context: bool = False  # no context vector in the scorer
+    tag_embed_dim: int = 0  # k > 0: subtype + keyword slots -> k numbers
+    # [[start, stop), ...] feature columns the tag embedding reads. Left empty,
+    # train() fills it from the featurizer manifest when tag_embed_dim > 0.
+    tag_columns: list = field(default_factory=list)
 
 
 EXPERT_WR_ID = 28  # round(0.55 * 50)
 EXPERT_GAMES_ID = 4  # index of 100 in GAMES_BUCKETS
+
+
+def tag_slot_ranges(blocks=None):
+    """Column ranges of the subtype and keyword indicator slots.
+
+    Reads the feature blocks of the featurizer manifest on disk, or the
+    fixed layout in featurize.py when no manifest is there. Each range covers
+    the slot columns of one block and leaves out its scaled overflow count
+    ("subtype_unmatched", "keyword_unmatched"), which is not an indicator.
+    With the cardfeats_v1 layout this gives [[45, 173], [188, 354]]: 128
+    subtype slots and 166 keyword slots.
+    """
+    if blocks is None:
+        try:
+            blocks = json.loads(paths.FEATURIZER_MANIFEST.read_text())["blocks"]
+        except (OSError, ValueError, KeyError):
+            from mtga.foundation.featurize import feature_blocks
+
+            blocks = feature_blocks()
+    ranges = []
+    for block in blocks:
+        if block["name"] not in ("subtypes", "keywords"):
+            continue
+        slots = [c for c in block["columns"] if not c.endswith("_unmatched")]
+        if block["columns"][: len(slots)] != slots:
+            raise ValueError(f"{block['name']}: slot columns are not contiguous")
+        ranges.append([block["start"], block["start"] + len(slots)])
+    if len(ranges) != 2:
+        raise ValueError("feature blocks lack a subtypes or keywords block")
+    return ranges
 
 
 def load_shards(pairs, no_text=False, skill_filter=False):
@@ -203,9 +246,7 @@ def parity_check(config, shards, batch_size=512):
 
     def build(device):
         torch.manual_seed(config.seed)
-        model = DraftFM(
-            shard.features.shape[1], config.d_model, dropout=0.0, set_ctx=config.set_ctx
-        ).to(device)
+        model = build_model(shard.features.shape[1], config, dropout=0.0).to(device)
         return model
 
     for device in ["cpu", config.device]:
@@ -284,6 +325,9 @@ def train(config):
     shards = load_shards(
         config.sets, no_text=config.no_text, skill_filter=config.skill_filter
     )
+    if config.tag_embed_dim and not config.tag_columns:
+        # Recorded in the saved config, so evaluation rebuilds the same split.
+        config = replace(config, tag_columns=tag_slot_ranges())
     total_train = sum(len(s.train_idx) for s in shards)
     steps = config.max_steps or int(config.epochs * total_train / config.batch_size)
     run_id = runlog.new_run_id(config.name)
@@ -320,9 +364,7 @@ def train(config):
 
     torch.manual_seed(config.seed)
     rng = np.random.default_rng(config.seed)
-    model = DraftFM(
-        shards[0].features.shape[1], config.d_model, config.dropout, config.set_ctx
-    ).to(device)
+    model = build_model(shards[0].features.shape[1], config).to(device)
     if config.init_from:
         checkpoint = torch.load(
             config.init_from, map_location=device, weights_only=False

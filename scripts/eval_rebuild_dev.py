@@ -130,8 +130,31 @@ def verify_run(run_dir, manifest_sha):
     return record, actual
 
 
-def model_id(record):
-    return f"d{record['config']['d_model']}"
+def model_id(record, override=""):
+    """Prediction folder name of a run.
+
+    The width alone ("d256") when no ablation switch is on, so the August
+    width runs keep their names. A run with switches on gets them appended
+    ("d256-no_skill"). `override` names the run outright, for two runs that
+    would otherwise share an id, such as two seeds of one arm.
+    """
+    if override:
+        return override
+    from mtga.foundation.model import ablation_tag
+
+    tag = f"d{record['config']['d_model']}"
+    switches = ablation_tag(record["config"])
+    return f"{tag}-{switches}" if switches else tag
+
+
+def width_order(name):
+    """Report order: by the width in the id, then by the full id."""
+    digits = ""
+    for char in name.lstrip("d"):
+        if not char.isdigit():
+            break
+        digits += char
+    return (int(digits) if digits else 0, name)
 
 
 # -- model + shard plumbing (the training/serving forward path) --------------
@@ -140,7 +163,7 @@ def model_id(record):
 def load_model(run_dir, manifest_sha, device):
     import torch
 
-    from mtga.foundation.model import DraftFM
+    from mtga.foundation.model import build_model, state_feat_dim
 
     checkpoint = torch.load(
         Path(run_dir) / "best.pt", map_location="cpu", weights_only=False
@@ -150,9 +173,10 @@ def load_model(run_dir, manifest_sha, device):
             f"{Path(run_dir).name}: checkpoint featurizer_manifest_sha "
             f"{checkpoint.get('featurizer_manifest_sha')} != {manifest_sha}"
         )
-    config = checkpoint["config"]
-    feat_dim = checkpoint["model"]["card_encoder.net.0.weight"].shape[0]
-    model = DraftFM(feat_dim, config["d_model"], config["dropout"], config["set_ctx"])
+    # The saved config carries the ablation switches (absent keys mean off),
+    # so the rebuilt model has the trained architecture.
+    feat_dim = state_feat_dim(checkpoint["model"])
+    model = build_model(feat_dim, checkpoint["config"])
     model.load_state_dict(checkpoint["model"])
     return model.to(device).eval(), checkpoint, feat_dim
 
@@ -506,9 +530,19 @@ def phase_predict(args):
         print("MPS unavailable — falling back to CPU", flush=True)
         device = "cpu"
 
-    for run_dir in args.runs:
+    from mtga.foundation.model import ablation_config
+
+    overrides = [m.strip() for m in args.model_ids.split(",")] if args.model_ids else []
+    if overrides and len(overrides) != len(args.runs):
+        raise SystemExit(
+            f"--model-ids gives {len(overrides)} ids for {len(args.runs)} runs"
+        )
+    if overrides and len(set(overrides)) != len(overrides):
+        raise SystemExit("--model-ids repeats an id")
+
+    for index, run_dir in enumerate(args.runs):
         record, checkpoint_sha = verify_run(run_dir, manifest_sha)
-        tag = model_id(record)
+        tag = model_id(record, overrides[index] if overrides else "")
         model, _, feat_dim = load_model(run_dir, manifest_sha, device)
         target = out_root / tag
         target.mkdir(parents=True, exist_ok=True)
@@ -546,6 +580,7 @@ def phase_predict(args):
                         "set": set_code,
                         "format": limited_type,
                         "d_model": record["config"]["d_model"],
+                        "ablation": ablation_config(record["config"]),
                         "n_params": record.get("n_params"),
                         "train_wall_clock_s": record.get("wall_clock_s"),
                         "train_examples_per_s": record.get("examples_per_s"),
@@ -636,7 +671,7 @@ def phase_sanity(args):
     result = {
         "protocol": PROTOCOL_TAG,
         "run_id": record["run_id"],
-        "model_id": model_id(record),
+        "model_id": model_id(record, args.model_id),
         "checkpoint_sha256": checkpoint_sha,
         "featurizer_manifest_sha": manifest_sha,
         "device": device,
@@ -661,7 +696,7 @@ def phase_sanity(args):
     }
     out = Path(args.out) if args.out else (eval_root() / "sanity")
     out.mkdir(parents=True, exist_ok=True)
-    path = out / f"sanity_{model_id(record)}.json"
+    path = out / f"sanity_{model_id(record, args.model_id)}.json"
     path.write_text(json.dumps(result, indent=2, default=str))
     print(
         json.dumps(
@@ -943,7 +978,7 @@ def phase_report(args):
         if args.models
         else sorted(
             (d.name for d in preds_dir.iterdir() if d.is_dir()),
-            key=lambda name: int(name.lstrip("d")) if name.lstrip("d").isdigit() else 0,
+            key=width_order,
         )
     )
     sets = [s.strip().upper() for s in args.sets.split(",") if s.strip()]
@@ -1265,6 +1300,12 @@ def create_parser():
     predict.add_argument("--limit", type=int, default=0, help="smoke: first N rows")
     predict.add_argument("--progress", type=int, default=0, help="log every N batches")
     predict.add_argument("--out", default="")
+    predict.add_argument(
+        "--model-ids",
+        default="",
+        help="comma ids, one per run, in place of the derived ids "
+        "(e.g. two seeds of one arm)",
+    )
     predict.set_defaults(func=phase_predict)
 
     sanity = subparsers.add_parser("sanity", help="harness gate vs training val")
@@ -1276,6 +1317,7 @@ def create_parser():
     sanity.add_argument("--bootstrap", type=int, default=BOOTSTRAP_B)
     sanity.add_argument("--selftest-b", type=int, default=100)
     sanity.add_argument("--out", default="")
+    sanity.add_argument("--model-id", default="", help="id in place of the derived one")
     sanity.set_defaults(func=phase_sanity)
 
     report = subparsers.add_parser("report", help="phase B: tables, curves, plots")
