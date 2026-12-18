@@ -1,0 +1,295 @@
+{
+  "experiment": "skill_knockout",
+  "result_date": "20261213",
+  "note": "These tables measure how much the trained model relies on its two player inputs. No model was trained without the inputs, so the tables do not show how such a model would score.",
+  "definitions": {
+    "inputs": "The model reads a win-rate bucket and a games-played bucket for the player. The feed encodes them as wr_id and games_id (scripts/eval_hob_model.py, skill_ids). wr_id is round(50 x win rate) clipped to 15..45. games_id is the position of the games bucket in 1, 5, 10, 50, 100, 500, 1000. A missing bucket gets id 255.",
+    "conditions": {
+      "A_true": "Each pick is scored with its own pair. This equals the baseline predictions value for value.",
+      "B_permuted": "Each draft is scored with the pair of another draft. The drafts are listed in order of first appearance in the draft file and shuffled with numpy default_rng(20260809). Each draft takes the pair of the next draft in the shuffled order, and the last takes the pair of the first. This is one cycle over all drafts, so no draft keeps its own row and every row is used once. A draft can still receive the bucket values it already had, when its donor sits in the same buckets.",
+      "C_constant": "Every pick is scored with the most common pair of the set's draft file, counted over rows.",
+      "D_missing": "Every pick is scored with id 255 for both inputs.",
+      "E_serving": "Every pick is scored with the pair the app feeds, read from the serving entry of the export's meta.json."
+    },
+    "populations": {
+      "all": "Every scored pick.",
+      "experienced": "Picks by players with a true win-rate bucket of at least 0.55 and a true games bucket of at least 100 (mtga.foundation.evalproto.expert_slice). The true buckets define the population in every condition.",
+      "other": "Every scored pick outside the experienced population.",
+      "non_forced": "Picks with at least two cards in the pack.",
+      "p1p1": "The opening pick of each draft."
+    },
+    "results.csv": {
+      "n_picks": "Scored picks in the population.",
+      "n_drafts": "Drafts with at least one pick in the population.",
+      "top1": "Share of picks where no card in the pack scores above the human pick.",
+      "top3": "Share of picks where at most two cards in the pack score above the human pick.",
+      "log_loss": "Mean negative log probability of the human pick, in nats per pick.",
+      "mean_top_prob": "Mean probability the model gives its own first choice.",
+      "d_top1, d_log_loss": "The condition's value minus condition A's value on the same picks. Empty for condition A.",
+      "d_*_se": "Standard error of the difference with drafts as clusters, from the linearized ratio of per-draft sums.",
+      "d_*_lo, d_*_hi": "Percentile 95% interval of the difference from resampling whole drafts with replacement."
+    },
+    "first_choice_changes.csv": {
+      "share_inputs_changed": "Share of picks whose encoded pair differs from the true pair.",
+      "first_choice_changed": "Share of picks where the model's top-scoring card differs from its top-scoring card in condition A.",
+      "first_choice_changed_se": "Standard error of that share with drafts as clusters."
+    }
+  },
+  "model": "v20260809_final_d256",
+  "model_id": "_foundation/v20260809_final_d256",
+  "checkpoint_sha256": "9442f1deb45bbe697270b016b73676fc38c31597756014728e3daa729afc7fc5",
+  "feature_manifest_content_hash": "793b9db78f8049f6e3f28fdba0c9f73ab36251c78c3da212fc00e97c9d3a100f",
+  "export_sha256": {
+    "card_encoder.onnx": "4bad475fa45f6533993812bc632362b7ca44debfc11721c4f1581c1cb829c759",
+    "card_encoder.onnx.data": "2e2c593c6a6260901bb223ff6aa4ec67d5b164c02eda698c4640d7012146815e",
+    "scorer.onnx": "a1c4c72af0607bda289bb9498c077695517f2becc2090315a9ba96a7862bf983",
+    "scorer.onnx.data": "a302d3b4723a3eb56cfcdbb4129e8a98e9d0c8db224095471b1be825e7bac32a",
+    "constants.npz": "9a8dc5403a0321372ddc91e32fef65a6e452a1b0469a6756dfa2ca8a2df7691a"
+  },
+  "meta_sha256": "c080749ac3627fdd2d80ed3e41b6a4fbe2b8b3bedf8121a3f01cccea026deb5c",
+  "serving_pair": {
+    "wr_id": 33,
+    "games_id": 6
+  },
+  "missing_id": 255,
+  "permutation_seed": 20260809,
+  "bootstrap_replicates": 1000,
+  "bootstrap_seed": 20260809,
+  "bootstrap_unit": "exact raw draft_id",
+  "nonstandard": false,
+  "sets": {
+    "FRA": {
+      "set": "FRA",
+      "format": "PremierDraft",
+      "format_id": 0,
+      "drafts": 81677,
+      "drafts_sha256": "02d7b2b735448768f6e4c1545b31c545015757f22024b17411aa4921a4c8ed22",
+      "features": "$MTGA_DATA_ROOT/eval/FRA/PremierDraft/features.npz",
+      "features_sha256": "ae22fe238d091eb0adae17625d17cfbadb2786277b2118e9bf39e5e582e97e29",
+      "baseline": "$MTGA_DATA_ROOT/eval/FRA/PremierDraft/predictions.parquet",
+      "baseline_predictions_sha256": "bdd320967ffc351e2786898f0c8526a657d99051a334a96f9033196d863030c7",
+      "baseline_summary_sha256": "0b1015b711e787a181fa411597d46468362e9ead5df8cb75019f54c59b196b51",
+      "condition_a_equals_baseline": true,
+      "baseline_columns_compared": [
+        "draft_id",
+        "n_games_bucket",
+        "pack_number",
+        "pack_size",
+        "pick_number",
+        "pick_prob",
+        "target_rank",
+        "top_prob",
+        "wr_bucket"
+      ],
+      "input_rows": 3430369,
+      "scored_picks": 3430369,
+      "exclusions": {
+        "unknown_pick": 0,
+        "absent_target": 0,
+        "empty_pack": 0
+      },
+      "draft_file_rows": 3430369,
+      "draft_file_drafts": 81677,
+      "constant_pair": {
+        "user_n_games_bucket": 100,
+        "user_game_win_rate_bucket": 0.52,
+        "rows": 213609,
+        "drafts": 5086,
+        "wr_id": 26,
+        "games_id": 4,
+        "share_of_rows": 0.0622699773697815
+      },
+      "permuted_drafts_with_unchanged_pair": 2338,
+      "permuted_rows_with_unchanged_pair": 98193,
+      "picks_sha256": "9203bfa56aebaa532df9d20a14272c506981849fad19f60fdac497cb6f1d1d2d",
+      "assignment_sha256": "c423215850ee723390a3e9b2e67effe14bac33b6b6524b6f92cf60b2b2c1a5fe",
+      "script_sha256": "4216774e4e76574b789de0501a5dc3e623babede29eb750a0f10c6c35e0b43f3",
+      "imported_sha256": {
+        "scripts/eval_set_model.py": "25dc7ce3dc3f752af66969da7aa5047be4a5f0ea45e974005843ea686b326c7f",
+        "scripts/eval_hob_model.py": "05809900a23aae359539cb960e671778216efa97756b0340046e00ea483b383f",
+        "mtga/foundation/evalproto.py": "bf3226e000f7095702510a0a184e7170fa60030b918ace56e6f120c53f0be1fb"
+      },
+      "python": "3.12.14",
+      "numpy": "2.5.1",
+      "pandas": "3.0.5",
+      "pyarrow": "25.0.0",
+      "onnxruntime": "1.28.0",
+      "threads": 4,
+      "batch_size": 512,
+      "chunk_size": 32768,
+      "elapsed_s": 695.48,
+      "picks": 3430369,
+      "forced_picks": 245041,
+      "experienced_picks": 753811,
+      "picks_with_missing_true_win_rate": 3192,
+      "picks_with_missing_true_games": 0,
+      "picks_with_tied_top_score": {
+        "A_true": 0,
+        "B_permuted": 0,
+        "C_constant": 1,
+        "D_missing": 0,
+        "E_serving": 0
+      }
+    },
+    "TRK": {
+      "set": "TRK",
+      "format": "PremierDraft",
+      "format_id": 0,
+      "drafts": 36435,
+      "drafts_sha256": "5a6879e181129dfaff1e1defbdbc1dff6d7512b123db85674ed3fed8d5e1d43b",
+      "features": "$MTGA_DATA_ROOT/eval/TRK/PremierDraft/features.npz",
+      "features_sha256": "cb16841726954cbf20c5176059bd6d66d91a0668ecf6af85e1c7c735dcb174af",
+      "baseline": "$MTGA_DATA_ROOT/eval/TRK/PremierDraft/predictions.parquet",
+      "baseline_predictions_sha256": "0cb7aa47e6955a3926914be45bf0a7be687bb9a4f6eb3ba22966d2a56ad5252e",
+      "baseline_summary_sha256": "3234c5eb1dfea5cac5baae506909047fe2e4c5454752d574e6d76f2df8ed2ccf",
+      "condition_a_equals_baseline": true,
+      "baseline_columns_compared": [
+        "draft_id",
+        "n_games_bucket",
+        "pack_number",
+        "pack_size",
+        "pick_number",
+        "pick_prob",
+        "target_rank",
+        "top_prob",
+        "wr_bucket"
+      ],
+      "input_rows": 1530238,
+      "scored_picks": 1530238,
+      "exclusions": {
+        "unknown_pick": 0,
+        "absent_target": 0,
+        "empty_pack": 0
+      },
+      "draft_file_rows": 1530238,
+      "draft_file_drafts": 36435,
+      "constant_pair": {
+        "user_n_games_bucket": 100,
+        "user_game_win_rate_bucket": 0.54,
+        "rows": 82907,
+        "drafts": 1974,
+        "wr_id": 27,
+        "games_id": 4,
+        "share_of_rows": 0.0541791538309727
+      },
+      "permuted_drafts_with_unchanged_pair": 956,
+      "permuted_rows_with_unchanged_pair": 40152,
+      "picks_sha256": "6c15fbce9b1e44a9be22c4785aaf9a7cb875c2cc298db65207f5d9e9f9f08e28",
+      "assignment_sha256": "a87f74b830045c5b71c5736447b58d58fa24c921c8aa52ce89651f4dc0dd8582",
+      "script_sha256": "4216774e4e76574b789de0501a5dc3e623babede29eb750a0f10c6c35e0b43f3",
+      "imported_sha256": {
+        "scripts/eval_set_model.py": "25dc7ce3dc3f752af66969da7aa5047be4a5f0ea45e974005843ea686b326c7f",
+        "scripts/eval_hob_model.py": "05809900a23aae359539cb960e671778216efa97756b0340046e00ea483b383f",
+        "mtga/foundation/evalproto.py": "bf3226e000f7095702510a0a184e7170fa60030b918ace56e6f120c53f0be1fb"
+      },
+      "python": "3.12.14",
+      "numpy": "2.5.1",
+      "pandas": "3.0.5",
+      "pyarrow": "25.0.0",
+      "onnxruntime": "1.28.0",
+      "threads": 4,
+      "batch_size": 512,
+      "chunk_size": 32768,
+      "elapsed_s": 612.72,
+      "picks": 1530238,
+      "forced_picks": 109274,
+      "experienced_picks": 318897,
+      "picks_with_missing_true_win_rate": 2184,
+      "picks_with_missing_true_games": 0,
+      "picks_with_tied_top_score": {
+        "A_true": 1,
+        "B_permuted": 0,
+        "C_constant": 0,
+        "D_missing": 0,
+        "E_serving": 0
+      }
+    },
+    "HOB": {
+      "set": "HOB",
+      "format": "PremierDraft",
+      "format_id": 0,
+      "drafts": 43650,
+      "drafts_sha256": "e4388244f7b0678f45b6c665126e54d9ec3e2c465d11be5b20a8faefd3e4015f",
+      "features": "data/forecast_20260919/inputs/hob_frozen_features.npz",
+      "features_sha256": "f2b329f505d22d07d51be7afe5faab2c31c1299f23e711f018b2dae46179ddbe",
+      "baseline": "data/forecast_20260919/hob/model/predictions.parquet",
+      "baseline_predictions_sha256": "374075c073d20df4891525695878698f7a8fa8628f8a1ed1cc0b33c66a33a54e",
+      "baseline_summary_sha256": "55e927d89c2322293893f8544ddc8a2f3916e8191c57cb55ea1f0c8257f460b3",
+      "condition_a_equals_baseline": true,
+      "baseline_columns_compared": [
+        "draft_id",
+        "n_games_bucket",
+        "pack_number",
+        "pack_size",
+        "pick_number",
+        "pick_prob",
+        "target_rank",
+        "top_prob",
+        "wr_bucket"
+      ],
+      "input_rows": 1833289,
+      "scored_picks": 1833289,
+      "exclusions": {
+        "unknown_pick": 0,
+        "absent_target": 0,
+        "empty_pack": 0
+      },
+      "draft_file_rows": 1833289,
+      "draft_file_drafts": 43650,
+      "constant_pair": {
+        "user_n_games_bucket": 100,
+        "user_game_win_rate_bucket": 0.54,
+        "rows": 80640,
+        "drafts": 1920,
+        "wr_id": 27,
+        "games_id": 4,
+        "share_of_rows": 0.04398651821944058
+      },
+      "permuted_drafts_with_unchanged_pair": 923,
+      "permuted_rows_with_unchanged_pair": 38766,
+      "picks_sha256": "d45b69b7d9dbef92035b905936a66edc54fa6f44881de0180654526de76340e1",
+      "assignment_sha256": "63174fb22f4c15e34e9f6b6a4a2d5ac50c88b31113702c71e33c7b1ff33fee74",
+      "script_sha256": "4216774e4e76574b789de0501a5dc3e623babede29eb750a0f10c6c35e0b43f3",
+      "imported_sha256": {
+        "scripts/eval_set_model.py": "25dc7ce3dc3f752af66969da7aa5047be4a5f0ea45e974005843ea686b326c7f",
+        "scripts/eval_hob_model.py": "05809900a23aae359539cb960e671778216efa97756b0340046e00ea483b383f",
+        "mtga/foundation/evalproto.py": "bf3226e000f7095702510a0a184e7170fa60030b918ace56e6f120c53f0be1fb"
+      },
+      "python": "3.12.14",
+      "numpy": "2.5.1",
+      "pandas": "3.0.5",
+      "pyarrow": "25.0.0",
+      "onnxruntime": "1.28.0",
+      "threads": 4,
+      "batch_size": 512,
+      "chunk_size": 32768,
+      "elapsed_s": 750.57,
+      "picks": 1833289,
+      "forced_picks": 130939,
+      "experienced_picks": 289884,
+      "picks_with_missing_true_win_rate": 2688,
+      "picks_with_missing_true_games": 0,
+      "picks_with_tied_top_score": {
+        "A_true": 0,
+        "B_permuted": 0,
+        "C_constant": 0,
+        "D_missing": 0,
+        "E_serving": 0
+      }
+    }
+  },
+  "report_script_sha256": "4216774e4e76574b789de0501a5dc3e623babede29eb750a0f10c6c35e0b43f3",
+  "imported_sha256": {
+    "scripts/eval_set_model.py": "25dc7ce3dc3f752af66969da7aa5047be4a5f0ea45e974005843ea686b326c7f",
+    "scripts/eval_hob_model.py": "05809900a23aae359539cb960e671778216efa97756b0340046e00ea483b383f",
+    "mtga/foundation/evalproto.py": "bf3226e000f7095702510a0a184e7170fa60030b918ace56e6f120c53f0be1fb"
+  },
+  "python": "3.12.14",
+  "numpy": "2.5.1",
+  "pandas": "3.0.5",
+  "pyarrow": "25.0.0",
+  "outputs_sha256": {
+    "results.csv": "ad67ad1a2afff1d9f7775101360641ee1b2314bcc983cb05835bc766203fa0b8",
+    "first_choice_changes.csv": "bf67e458dec5020216a33e8ef448da3bc5fa45ff323022beceaa7a7d77e0e8e2"
+  }
+}
