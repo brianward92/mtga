@@ -1,0 +1,8 @@
+row,quantity,unit,HOB,FRA,TRK,forecast,lower_80,upper_80
+a,Agreement over all picks on days 1 to 19,percent,57.34,54.10,56.13,55.85,52.29,59.42
+b,Agreement over all picks on days 1 to 7,percent,58.31,55.59,56.65,56.85,53.87,59.83
+c,Agreement on days 15 to 21 less agreement on days 1 to 7,percentage points,-2.89,-3.91,-1.54,-2.78,-5.36,-0.19
+d,Agreement among experienced drafters less agreement overall on days 1 to 19,percentage points,-1.23,-0.54,-0.17,-0.65,-1.82,0.52
+e,Mean confidence less agreement on choices in the whole file,percentage points,5.37,8.94,5.05,6.45,1.75,11.15
+f,Agreement with the published ranking at pick one of pack one in the whole file,percent,50.57,46.95,,48.76,,
+g,Updated less original agreement among choices on days 8 to 19,percentage points,10.21,11.49,7.45,9.72,5.23,14.21
