@@ -48,9 +48,10 @@ machinery as a familiar one.
 Start here:
 
 - Main paper: [`paper/draftfm.pdf`](paper/draftfm.pdf)
-- Follow-up (HOB evaluation and the Reality Fracture forecast):
-  [`paper/draftfm_followup.pdf`](paper/draftfm_followup.pdf), with build
-  notes in [`paper/README_followup.md`](paper/README_followup.md)
+- [Gollum or Lake-town Lookout?](paper/README_followup.md) updates the
+  [Hobbit note](paper/draftfm_followup.pdf).
+- [DraftFM Out of Sample](paper/draftfm_oos.pdf) scores both published
+  rankings and gives [seven forecasts for Nauctis](paper/data/nauctis/).
 - Protocols: [`docs/eval_protocol.md`](docs/eval_protocol.md) (the protocol
   was frozen at tag `eval-protocol-v1.1`, and the file adds a later chronology
   note and wording edits), [`docs/eval_protocol_rebuild.md`](docs/eval_protocol_rebuild.md)
