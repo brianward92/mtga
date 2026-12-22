@@ -18,6 +18,7 @@
 \usepackage{url}
 \usepackage[round]{natbib}
 \usepackage[hidelinks]{hyperref}
+\newcommand{\doi}[1]{doi: {\urlstyle{rm}\href{https://doi.org/#1}{\nolinkurl{#1}}}}
 \hypersetup{pdftitle={DraftFM Out of Sample: Three Expansions and a Forecast
 for Nauctis}, pdfauthor={Brian Ward}}
 
@@ -30,18 +31,6 @@ for Nauctis}, pdfauthor={Brian Ward}}
 \numberwithin{equation}{section}
 \setcounter{tocdepth}{3}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
-
-% Each table and figure note is generated with its table. A caption reads it
-% through a robust command, because a bare file input breaks inside a caption.
-\usepackage{catchfile}
-\DeclareRobustCommand{\oosnote}[1]{%
-  \CatchFileDef{\oosnotetext}{data/oos/#1_note.tex}{\endlinechar=-1 }%
-  \oosnotetext}
-% A table body starts with \toprule, so it is read with the primitive input,
-% which expands before the first row begins.
-\makeatletter
-\newcommand{\oostable}[1]{\@@input data/oos/#1.tex }
-\makeatother
 
 % Captions: one step down from body text, bold label, tightened to its float.
 \captionsetup{font=small,labelfont=bf,skip=6pt,justification=justified}
@@ -72,913 +61,1248 @@ for Nauctis}, pdfauthor={Brian Ward}}
 \clubpenalty=10000
 \displaywidowpenalty=10000
 
-% Every number in the prose, every table body and every figure is generated.
-% None is typed by hand.
-\input{data/oos/numbers.tex}
+\input{data/adaptation/numbers.tex}
+\input{data/supplement/numbers.tex}
+\newcommand{\results}[2][5pt]{%
+  {\small\setlength{\tabcolsep}{#1}\input{data/adaptation/#2.tex}}}
 
 \begin{document}
 
 \title{DraftFM Out of Sample:\\
 Three Expansions and a Forecast for Nauctis}
 \author{Brian Ward\\
-\addlinespace
   {\small Independent Researcher}\\
   {\small\texttt{brian.ward.92@gmail.com}}}
-\date{January 2027}
+\date{December 2026}
 \maketitle
+\vspace{-1.5em}
 
 \begin{abstract}
-We score DraftFM, a model of human picks in \emph{Magic: The Gathering}
-drafts, on the three expansions released since it was frozen on
-\oosModelDate: The Hobbit, Reality Fracture and Star Trek. No pick from these
-sets entered its training, selection or calibration. In particular, we find
-that the model's most likely card is the card taken on \oosHOBTopOneRound\%,
-\oosFRATopOneRound\% and \oosTRKTopOneRound\% of their picks,
-\oosTotalPicksMillions{} million in all, against \oosChanceRound\% for a
-uniform guess. We also find
-that this agreement falls week by week on each new set, from
-\oosFRAWeekOneTopOne\% to \oosFRAWeekFourTopOne\% over the first four weeks of
-Reality Fracture. On the sets the model trained on, it rises by
-\oosTrainedRiseWeekTwoMin{} to \oosTrainedRiseWeekTwoMax{} points from the
-first week to the second. At the opening pick, a table of each new set's own
-pick rates, fit on half of one week's drafts, beats the model by
-\oosFirstPickOwnLeadMin{} to \oosFirstPickOwnLeadMax{} points. Thus the model
-lacks the drafters' current view of the new cards, and a few days of drafts
-supply most of it. Our first-pick ranking of The Hobbit, published before
-release, named the card taken in \oosHOBRankingSharedRound\% of opening packs,
-ahead of five expert set reviews (\oosReviewsAllMin\% to
-\oosReviewsAllMax\%). Among experienced drafters, one review led it by
-\oosLimitedLevelUpsExpAhead{} points. Our ranking of Reality Fracture, also
-published before release, named the card taken in \oosFRARankingRound\% of
-opening packs, and in \oosFRARankingExpRound\% among experienced drafters.
-Finally, we publish a ranking of every card of
-\oosNAUName{} before its release, with intervals for the model's agreement on
-the new set.
+We study how well we can predict a player's picks in a draft
+of \emph{Magic: The Gathering} before and after we have seen
+a week's drafts of the new expansion. Our published rankings for
+\emph{The Hobbit} and \emph{Reality Fracture} predict
+\revHOBSealedAllTopOne\% and \revFRASealedAllTopOne\% of
+the first picks, respectively. We use the first week's drafts
+to estimate one correction per card to the scores of DraftFM.
+On days 8 through 19 we gain \revHOBGain{} percentage points
+of agreement in \emph{The Hobbit}, \revFRAGain{} in
+\emph{Reality Fracture} and \revTRKGain{} in \emph{Star Trek},
+on picks with at least two choices. We also estimate how the
+value of each card depends on the cards already taken and
+passed. In this case, including the scores of DraftFM improves
+agreement by \suppAfter{} points on average with 256 drafts of
+the new expansion and by \suppLargeGain{} with 4,096. For
+\emph{Nauctis} we forecast \revNAUWindowMean\% agreement on all
+picks in the first nineteen days.
 \end{abstract}
 
 \medskip
-\noindent\textbf{Keywords:} drafting, out-of-sample evaluation, forecasting,
-behavioral prediction, discrete choice
-
-\newpage
-
-\tableofcontents
-
-\newpage
+\noindent\textbf{Keywords:} drafting, discrete choice,
+out-of-sample prediction, transfer learning
 
 \section{Introduction}
 \label{sec:introduction}
 
-DraftFM is a model that predicts which card a drafter takes from a pack in
-\emph{Magic: The Gathering} \citep{ward2026draftfm}. It reads each card only
-through its printed record, so it can score a set that it has never seen. The
-model was trained on \oosTrainingSets{} sets and has not changed since
-\oosModelDate. Before the next set, The Hobbit, could be drafted, we also
-published the model's ranking of its cards as a first pick.
+In September we ranked the cards of Reality Fracture in the order
+in which we thought people would take them on the first pick of
+a draft \citep{ward2026hob}. We had two Garruks and two Ajanis
+in the first four places.
 
-Three sets have been released since then: The Hobbit (HOB), Reality Fracture
-(FRA) and Star Trek (TRK). We score the unchanged model on every Premier Draft
-pick that 17Lands has published for them, \oosTotalPicksMillions{} million
-picks in all. Of course, three sets is a small sample, but each one is a clean
-test. No pick from these sets could have entered the model's training,
-selection or calibration, because every one of their drafts took place after
-the model was frozen.
+In the \revAjaniJoint{} opening packs containing both Ajanis,
+drafters took Ajani Unrelenting \revAjaniFirst{} times, Ajani
+Resolute \revAjaniSecond{} times and something else twice.
+Thus it seems we had them in the right order. We also had the
+Garruks in the right order, although here it was rather close.
+In the \revGarrukJoint{} packs containing both, drafters took
+Garruk, Veiled Butcher \revGarrukFirst{} times, Garruk, Curse
+Breaker \revGarrukSecond{} times and something else
+\revGarrukNeither{} times.
 
-We make four contributions. First, we report the model's agreement with human
-picks on the three sets: \oosHOBTopOneRound\%, \oosFRATopOneRound\% and
-\oosTRKTopOneRound\%, against \oosChanceRound\% for a uniform guess. During
-development, the same recipe, fit without three withheld sets, scored
-\oosDevTopOneMin\% to \oosDevTopOneMax\% on them. Second, we show that
-agreement depends on how long a set has been out. On each new set it falls
-from week to week, from \oosFRAWeekOneTopOne\% in the first week of FRA to
-\oosFRAWeekFourTopOne\% in the fourth. On the sets the model trained on, it
-rises by \oosTrainedRiseWeekTwoMin{} to \oosTrainedRiseWeekTwoMax{} points
-from the first week to the second and then stays flat. Third, we score the two
-first-pick rankings that were published before release. We compare the HOB
-ranking with five expert set reviews and one app's pick order, and we score
-the FRA ranking for the first time. Fourth, we publish a forecast for the next
-set, \oosNAUName{} (NAU), before its release. It has two parts: (1) a ranking
-of every card as a first pick and (2) intervals for the model's own agreement
-on the new set.
+Suppose we had never seen the two Ajanis in the same pack.
+Could we have predicted how often people would take one over
+the other? Reality Fracture has 43 such \emph{echoed pairs}.
+For each pair we set aside every opening pack containing both
+cards. Just from the remaining packs in the first week of play
+we predict \revLatePairList\% of the choices between the two
+cards on days 8 through 19. In September we had predicted
+\revLatePairSept\% of the same choices correctly.
 
-The second result changes how the first should be read. The weekly drop does
-not mean that a new set gets harder to predict as it ages. At the opening
-pick, a table of the set's own pick rates, fit on half of one week's drafts,
-beats the model by \oosFirstPickOwnLeadMin{} to \oosFirstPickOwnLeadMax{}
-points. A table fit on the first week alone keeps most of that lead. That
-means the drafters form a shared view of the new cards within days of
-release, and that view keeps moving for weeks. The model reads only the cards
-and cannot know it. A few days of picks supply most of it.
+We made our September ranking with DraftFM, a model we fit in
+August to drafts of 32 expansions \citep{ward2026draftfm}.
+Since then The Hobbit, Reality Fracture and Star Trek have
+come out on MTG Arena. In each case we can ask how much use
+we still have for the drafts of the other 32 expansions once
+we have, say, a week's drafts of the new one.
 
-The first paper summarizes the headline numbers and the HOB comparison
-\citep{ward2026draftfm}. An earlier note reported the HOB results and
-published the FRA ranking \citep{ward2026hob}. This paper gives the full
-evaluation and repeats what matters from both, so that it can be read alone.
+Suppose we open a pack of fourteen cards, take one, pass the
+rest and receive thirteen cards from another drafter. We
+continue until we have taken fourteen cards and then do the
+same thing twice more. Thus three times we choose one card
+out of fourteen, first with no cards, then with fourteen and
+finally with twenty-eight.
 
-The rest of the paper is organized as follows. Section~\ref{sec:setup}
-describes the model, the data and the measures. Section~\ref{sec:results}
-reports agreement on the three sets, by position in the draft, and the
-model's calibration. Section~\ref{sec:weeks} studies agreement by week since
-release. Section~\ref{sec:sealed} scores the two rankings that were published
-before release. Section~\ref{sec:nau} gives the forecast for NAU and the rules
-by which it will be scored. Section~\ref{sec:conclusion} concludes.
+On days 8 through 19 a list of card values estimated on a
+week's picks does quite well on the first occasion. On the
+third we get
+\suppListThird\% right with the list and \suppListUpdate\%
+with DraftFM and one correction per card. Suppose, however,
+we have several lists. If we use the first twenty-eight picks
+to decide how much weight to give each list we predict
+\suppListBoth\% correctly. Using just the last fourteen we
+get \suppListSecond\% right. Should we really forget the first pack?
 
-\section{Setup}
-\label{sec:setup}
+In Section~\ref{sec:forecasts} we give the results of our August and
+September forecasts. In Section~\ref{sec:update} we use the first
+week of drafts to correct our estimates of the value of each card.
+We return to the Ajanis and the Garruks in Section~\ref{sec:pairs}
+and compare the three packs in Section~\ref{sec:packs}.
+Section~\ref{sec:nau} gives our forecast for the next expansion.
 
-\subsection{Model}
-\label{sec:model}
+\section{The Forecasts}
+\label{sec:forecasts}
 
-DraftFM treats a pick as a discrete choice among the cards in the pack
-\citep{ward2026draftfm}. Each card enters as a fixed vector of
-\oosModelFeatures{} numbers computed from its printed record: mana cost,
-colors, rarity, type line, rules text and keywords. A network with
-\oosModelParamsMillions{} million parameters gives each card in the pack a
-score. The score depends on the card, on the cards the drafter already holds,
-on the position in the draft, on the event format and on two inputs that
-describe the drafter's skill. A softmax over the pack turns the scores into
-probabilities.
+Consider an expansion nobody has drafted. We have the mana
+cost, colors, rules text and so on for each card. DraftFM
+represents the card by 775 numbers computed from this
+information. The same neural network scores every card in
+every expansion. We give it the card, the cards already taken
+(the pool), the format, the position in the draft and the
+drafter's win rate and number of games played. The card with
+the highest score among those offered is our prediction.
 
-The version we score was fit on \oosFitPicksMillions{} million picks from
-\oosTrainingSets{} sets, the last of them Marvel Super Heroes
-(\oosLastTrainingSet), and exported on \oosModelDate. Its weights and the rule
-that turns a printed card into its \oosModelFeatures{} numbers have not
-changed since. During development, the same recipe was fit without three
-sets, The Brothers' War (BRO), Magic: Foundations (FDN) and
-\oosLastTrainingSet, and tested on them. The model we score is a refit of that
-recipe on all \oosTrainingSets{} sets, so those three are part of its training
-data. HOB, FRA and TRK are new to it, and we compute their card features from
-their public card records by the same rule.
+On the first pick the pool is empty. If we fix the two
+characteristics of the drafter and the format, we can rank
+the whole expansion before we see a single pack.
 
-\subsection{Data}
-\label{sec:data}
+We published such a ranking for The Hobbit (HOB) in August. The
+\href{https://github.com/brianward92/mtga/blob/a79b88efd9e720f1a8ecef0413303486e1e42300/paper/draftfm_followup.pdf}{September note}
+gave the results for HOB and a preview of Reality Fracture (FRA).
+Both rankings were public before the respective expansions could be
+drafted on MTG Arena.\footnote{The
+\href{https://github.com/brianward92/draftfm/blob/draftfm-v1.0/hob_p1p1_forecast.csv}{HOB
+ranking} was public on August 9 and the
+\href{https://github.com/brianward92/draftfm/releases/tag/fra-p1p1-2026-09-25}{FRA
+ranking} on September 25, 2026 (Eastern time). In both cases the tabletop
+prerelease had already begun.}
+For Star Trek (TRK) we made no such list. We use the
+August model on all three sets. No draft of any of them
+went into the choice of this model or the estimation of
+its parameters.
 
-17Lands collects the logs of MTG Arena, the digital version of the game, from
-players who opt in through its tracker, and it publishes anonymized files of
-their drafts.\footnote{\url{https://www.17lands.com/public_datasets}} Each row
-of a draft file records one pick: the cards in the pack, the card taken, the
-cards already taken, the pack and pick numbers and the drafter's two skill
-buckets. Table~\ref{tab:data} lists the three sets. Premier Draft, where each
-match is a single game, is the main population, and every result in the body
-uses it unless we say otherwise. Traditional Draft, played best of three,
-gives a second population for FRA and TRK.
+We predict that the drafter will take the highest ranked
+nonbasic card in the opening pack. We call the fraction of
+picks we predict correctly our \emph{agreement}. If the drafter
+takes a basic land we are wrong and if the drafter takes one
+of $k$ cards tied for first we give ourselves $1/k$ credit.
+As it happens, both lists cover
+every nonbasic card in every recorded opening pack and neither
+has a tie for first.\footnote{The
+FRA file has \revFRAMissing{} drafts with no opening pick. We use
+their other \revFRARemaining{} picks in Table~\ref{tab:original}.}
+As in September, we are particularly interested in the picks of
+experienced drafters, i.e., those in the 17Lands categories of at
+least 55\% wins and \revExpGames{} games. These were the inputs,
+along with the Premier Draft format, used to make both rankings.
 
-\begin{table}[tb]
+\begin{table}[htb]
 \centering
-\caption{The three sets. \oosnote{t1_data}}
-\label{tab:data}
-{\small
-\setlength{\tabcolsep}{4.5pt}
-\begin{tabular}{llllrrrrl}
-\oostable{t1_data}
-\end{tabular}
-}
+\caption{First picks of the draft. Rate gives agreement in percent
+for the published ranking and Own gives agreement using each
+drafter's own inputs. Intervals give the 2.5 and 97.5 percentiles
+of \revBootstrapResamples{} resamples of drafts. Chance gives equal weight to each
+distinct nonbasic card over all drafters.}
+\label{tab:rankings}
+\results[4pt]{rankings}
 \end{table}
 
-The files span different stretches of play: \oosHOBDays{} days for HOB,
-\oosFRADays{} for FRA and \oosTRKDays{} for TRK. Section~\ref{sec:agreement}
-therefore also compares the sets over their first \oosWindowDays{} days. TRK
-packs can also hold a card from a separate bonus sheet, and the model scores
-those cards like any other.
+Among experienced drafters the FRA ranking agrees with
+\revFRASealedExpTopOne\% of the picks (Table~\ref{tab:rankings}).
+Using each drafter's own inputs makes very little difference
+in either set. By way of comparison, had we simply taken the
+rarest card, breaking ties at random, we would have agreed with
+\revFRASealedExpRarityFirst\% of the same FRA picks.
 
-\subsection{Measures}
-\label{sec:measures}
+\begin{table}[htb]
+\centering
+\caption{The first ten cards in our September ranking and the
+uncommon we ranked highest. Offers and Picks give the number of
+opening packs containing the card and the number of times it was
+taken. First gives the number of packs in which we ranked it
+highest and Right the number of these in which it was taken.}
+\label{tab:september}
+\results[4.2pt]{september}
+\end{table}
 
-\emph{Top-1 agreement}, or agreement for short, is the share of picks on which
-the model's most likely card is the card the drafter took. The last pick of
-each pack leaves one card, so it is \emph{forced}, and any model agrees with
-it. Forced picks are \oosHOBForcedShare\% of all picks on each set, and
-agreement counts them unless we say non-forced. A uniform guess, which takes a
-card at random from a pack of $n$ cards, agrees with probability $1/n$. Its
-agreement over a set of picks is the mean of $1/n$, and we call it
-\emph{chance}. \emph{Chance-normalized agreement} rescales agreement $a$ by
-chance $c$,
+Table~\ref{tab:september} gives the results for the ten cards
+we liked best. Six were planeswalkers. Consider also our first
+choice among the \revFRASealedUncommonCards{} uncommons, Terminal
+Criticism. For two mana we can destroy a creature or planeswalker,
+provided it is blue or red. Of course, at the start of a draft we
+have very little idea of the colors our opponents will play. For
+this reason we thought it odd in September that we should rate
+the card so highly.
+
+We would have taken Terminal Criticism on \revTCListFirst{}
+occasions and would have been right on \revTCListRight{} of
+them. In the \revTCExpertOffers{} opening packs in which
+an experienced drafter could have taken it, nobody did. If we rank the uncommons by
+the fraction of their opening offers on which they were taken,
+Terminal Criticism comes in \revTCObservedRankUncommon th.
+
+In September we compared the HOB ranking with five set reviews.
+From August 11 through 29 all five covered \revCreatorPacksAll{}
+opening packs. We beat Marc Anderson's Limited Level-Ups grades
+\revCreatorDraftfmAll\% to \revCreatorLimitedLevelUpsAll\%. On the
+\revCreatorPacksExp{} packs opened by experienced drafters, however,
+Anderson beat us \revCreatorLimitedLevelUpsExp\% to
+\revCreatorDraftfmExp\%.
+
+\begin{table}[htb]
+\centering
+\caption{Agreement of the August model on 17Lands Premier Draft picks,
+in percent. The full files cover August 11--29 for HOB, September
+29--November 1 for FRA and November 10--December 5 for TRK. Week 1
+starts on the first date in each file. FRA has no records for October 5
+and the HOB file ends five days into week 3.}
+\label{tab:original}
+\results{base}
+\end{table}
+
+To score a whole draft, we have to tell the model what the drafter has
+already taken. We use the actual pool at each pick, even if the model
+would have made a different choice earlier. We also use the drafter's
+recorded win rate and games played categories. Table~\ref{tab:original}
+includes all \revTotalPicks{} picks, allowing for basic lands and the
+last card in each pack. We count a pick as correct if no other card
+scores higher. There was just one tie for first in the three files.
+For TRK we use the Premier Draft rows of the combined file.
+
+We fixed the model on \revModelDate. Agreement falls from
+week 1 to week 3 in all three sets. Does a draft become harder
+to predict the longer the set has been out?
+
+\subsection{Opening Picks}
+\label{sec:weekly}
+
+Consider the first pick of Reality Fracture in week 4.
+We have \revFRAOpenFourPacks{} opening packs on which we
+will compare three predictions. For the first we use DraftFM.
+For the second we use \revFRAOpenOneFit{} other opening packs
+from week 1. Suppose a card appeared in 100 of these and
+was taken 15 times. We give it a value of 0.15. In each of our
+\revFRAOpenFourPacks{} packs we predict that the drafter
+will take the card with the highest value. For the third
+prediction we do the same thing with
+\revFRAOpenFourFit{} other opening packs from week 4 itself.
+
+We get \revFRAOpenFourFM\%, \revFRAOpenFourFirst\% and
+\revFRAOpenFourSame\% right, respectively. Of course, to make
+the third calculation we have to wait for the week to be over.
+Its use here is to tell us how much the picks in the fourth
+week resemble one another.
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=\linewidth]{data/adaptation/weeks.pdf}
+\caption{Agreement on the first pick of the draft. We split
+each week's drafts in two by a hash of the draft identifier.
+We estimate the pick rates on one half and score all three
+rules on the other, including basic lands. We give a card
+a rate of zero if offered fewer than \revMinOffers{} times
+and divide credit equally on ties. The two lists coincide in
+week 1. The last week is short in all three sets. The FRA
+file also lacks day 7.}
+\label{fig:weekly}
+\end{figure}
+
+Figure~\ref{fig:weekly} gives the calculation for each week.
+In FRA, between weeks 1 and 4, DraftFM falls from
+\revFRAOpenOneFM\% to \revFRAOpenFourFM\%. If we use the
+same number of drafts, \revFRAEqualDrafts, to estimate
+the rates in each week, agreement with the current week's
+rates rises from \revFRAOpenOneEqual\% to
+\revFRAOpenFourEqual\%. Thus we have an example in which
+we do worse as the drafters become easier to predict from
+one another's picks. We cannot tell how much of the change
+is due to the same people changing their minds and how much
+to different people drafting.\footnote{For each set we use
+the smallest estimation sample among weeks with seven dates
+and at least 20,000 picks. We keep the drafts with the
+smallest hash values. The figure uses the entire estimation
+half each week.}
+
+In the last week of TRK the two lists agree with
+\revTRKOpenFourFirst\% and \revTRKOpenFourSame\% of the picks.
+With either list we do worse than we did in the first week
+(\revTRKOpenOneSame\%). In each of the three sets, however,
+we predict more first picks correctly with the list we could
+have made at the end of the first week than with DraftFM
+alone in every subsequent week.
+
+On picks with at least two distinct cards the model is also
+too sure of its first choice. In FRA the mean probability we
+gave that card was \revNonforcedProb\%. We were right
+\revNonforcedRate\% of the time. Order the
+\revNonforcedPicks{} picks by this probability and divide
+them into fifteen groups of about equal size. We were too
+optimistic in all fifteen. In the next to last group, for
+example, we expected \revBinProb\% and got \revBinRate\%.
+
+\section{A Week of Drafts}
+\label{sec:update}
+
+Consider just the \revEarlyTC{} opening packs containing
+Terminal Criticism in the first week. Adding up the probabilities
+DraftFM assigned to taking it, we would have expected
+\revEarlyExpected{} picks. The actual number was \revEarlyTaken.
+Clearly we should lower the score of Terminal Criticism.
+How much we should lower it depends in part on the scores of
+the other cards in those packs.
+
+Let $A_t$ be the set of distinct cards available at pick $t$, $y_t$
+the card taken and $s_{it}$ the original score of card $i$. We add the
+same number $b_i$ to the score of $i$ each time it is offered. Thus
+the probability of taking $i\in A_t$ is
 \begin{equation}
-\tilde a := \frac{a - c}{1 - c},
+ p_{it}(b) := \frac{\exp(s_{it}+b_i)}
+                    {\sum_{j\in A_t}\exp(s_{jt}+b_j)}.
+ \label{eq:choice}
 \end{equation}
-so that $\tilde a = 0$ for a uniform guess and $\tilde a = 1$ for a model that
-always agrees. \emph{Top-3 agreement} is the share of picks on which the card
-taken is among the model's three most likely cards. \emph{Log loss} is minus
-the mean natural log of the probability that the model gives the card taken,
-in nats per pick.
-
-The \emph{expected calibration error} (ECE) asks whether the model's
-probabilities can be taken at face value. We sort the picks by the probability
-of the model's top card and cut them into $B=\oosCalBins$ bins of equal size.
-With $n_b$ picks in bin $b$, mean top probability $\bar p_b$ and agreement
-$a_b$,
+Let $T$ be the picks with at least two choices in the first week. We estimate
+$b$ separately for each expansion by conditional logit
+\citep{mcfadden1974}. We penalize large corrections and put
 \begin{equation}
-\mathrm{ECE} := \sum_{b=1}^{B} \frac{n_b}{N}\, \lvert \bar p_b - a_b \rvert,
+ \widehat b := \arg\max_b\left\{\sum_{t\in T}\log p_{y_t t}(b)
+                         -\frac12\sum_i b_i^2\right\}.
+ \label{eq:estimate}
 \end{equation}
-where $N$ is the number of picks. A calibrated model has an ECE near zero. We
-give ECE in percentage points (points for short), like every difference of
-shares in this paper.
+A card that was passed every time it was offered could otherwise be
+assigned an arbitrarily low score. The penalty also makes the solution
+unique.
 
-\emph{Experienced drafters} are those whose win-rate bucket is at least
-\oosExpWinRate{} and whose games bucket is at least \oosExpGames. 17Lands
-publishes both inputs in buckets. The picks of one draft are not independent,
-so drafts are the sampling unit. Every confidence interval is a 95\%
-percentile interval from \oosBootstrapResamples{} bootstrap resamples of
-whole drafts, except in the comparison with the set reviews of
-Section~\ref{sec:sealed-hob}, which repeats the earlier note and its
-\oosReviewBootstrapResamples{} resamples \citep{ward2026hob}. Every standard
-error also treats drafts as the unit. The
-\emph{opening pick} of a draft is its first pick, from a full pack and with an
-empty pool. Sections~\ref{sec:weeks-first} and~\ref{sec:sealed} study it
-alone.
+Let $n_i$ be the number of times card $i$ was taken in $T$. Each
+time it was offered, the derivative of the log probability with
+respect to $b_i$ is $1-p_{it}(b)$ if it was taken and $-p_{it}(b)$
+otherwise. Setting the derivative of the expression
+in~\eqref{eq:estimate} equal to zero gives
+\begin{equation}
+ \widehat b_i = n_i-\sum_{t\in T:\,i\in A_t}p_{it}(\widehat b).
+ \label{eq:counts}
+\end{equation}
+For example, counting the later picks as well, the drafters took
+Terminal Criticism \revFitTaken{} of the \revFitOffered{} times it
+was offered in week 1. The expected number falls from about
+\revFitOriginal{} to \revFitExpected. Thus to two decimal places
+$\widehat b_i=\text{\revFitTaken}-\text{\revFitExpected}=\revEarlyShift$.
 
-\section{Results}
-\label{sec:results}
+Notice that the corrections sum to zero. Each pick adds one
+to the total taken and one to the total expected. We could
+add the same constant to every score without changing a single
+probability in~\eqref{eq:choice}. Of all these equivalent
+lists of corrections, the one with mean zero has the smallest
+penalty.
 
-\subsection{Agreement}
-\label{sec:agreement}
+\citet[Table III]{bertram2024a} improved agreement on The Brothers'
+War from 55.44\% to 62.27\% by continuing to train their network on
+that set. Here we leave every weight in the network alone. To see
+what we could have done with just a list of card values, we set
+the $s_{it}$ equal to zero and estimate~\eqref{eq:estimate} again
+on exactly the same packs and picks. We divide credit for ties as
+in Table~\ref{tab:rankings}.
 
-\begin{table}[tb]
+\begin{table}[htb]
 \centering
-\caption{Agreement on all picks of the three sets. \oosnote{t2_headline}}
-\label{tab:headline}
-{\small
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{llrlrrrrrr}
-\oostable{t2_headline}
-\end{tabular}
-}
+\caption{Results on days 8 through 19, using days 1 through 7 for the
+fit. We omit packs with only one distinct card. Agreement is in percent
+and gain is the change from the original model in percentage points.
+Parentheses give paired standard errors with drafts as the sampling
+unit, conditional on the fitted model. Log loss is the average negative
+natural logarithm of the probability of the card taken.}
+\label{tab:update}
+\results[3.6pt]{update}
 \end{table}
 
-Table~\ref{tab:headline} gives agreement on all picks. The model agrees with
-\oosHOBAllTopOne\% of the picks on HOB, \oosFRAAllTopOne\% on FRA and
-\oosTRKAllTopOne\% on TRK, while chance is \oosChanceRound\% on all three.
-Every interval is narrow, so the three sets differ by far more than sampling
-error. FRA is the hardest of the three on every measure of the model: it has
-the lowest agreement, non-forced agreement and top-3 agreement, the highest
-log loss and the largest ECE. Experienced drafters are a little harder to
-predict than all drafters on every set.
+After allowing a week for the fit we have twelve days left in
+the shortest file. On the \revTestPicks{} choices on days 8 through
+19 the update improves both agreement and log loss in all three
+sets (Table~\ref{tab:update}). This is a retrospective test. We
+knew the weekly results when we chose it and a week's drafts may
+become public well after the week is over.
 
-Two references from the development of the model put these numbers in
-context \citep{ward2026draftfm}. On BRO, FDN and MSH, withheld in full during
-development, the same recipe agreed with \oosDevBROTopOne\%,
-\oosDevFDNTopOne\% and \oosDevMSHTopOne\% of the picks. On held-out drafts of
-the \oosTrainingSets{} sets it trained on, the model we score agrees with
-\oosValTopOne\%. All three new sets lie inside the range of the development
-sets and \oosValGapMin{} to \oosValGapMax{} points below the level on the
-training sets. The comparison is rough, because the development sets were
-scored on both draft formats and by a model fit on three fewer sets.
-Even so, the new sets look like the sets we withheld, and both sit well
-below the sets the model knows.
+Of the \revLaterTC{} opening packs containing Terminal Criticism
+on these dates, DraftFM put it first \revLaterPredicted{} times.
+The drafters took it once. With the correction we expect
+\revLaterUpdated{} picks, down from \revLaterExpected. Even in the
+\revLaterOther{} opening packs without Terminal Criticism agreement
+rises from \revLaterBefore\% to \revLaterAfter\%.
 
-\begin{table}[tb]
+We might attribute much of the gain of \revFRAGain{}
+percentage points in FRA to a few very bad forecasts. Let us
+use the corrections to just the eleven cards we singled out in
+September (Table~\ref{tab:september}).
+
+\begin{table}[htb]
 \centering
-\caption{Agreement over the first \oosWindowDays{} days of each set. \oosnote{t3_same_window}}
-\label{tab:window}
-{\small
-\setlength{\tabcolsep}{6pt}
-\begin{tabular}{lrrlrrr}
-\oostable{t3_same_window}
-\end{tabular}
-}
+\caption{Changing some of the scores in Reality Fracture.
+We use the estimates of Table~\ref{tab:update} throughout.
+The last three rows rank the cards by the increase in the first
+week's log likelihood from changing the score of that card alone.
+First pick and All give agreement in percent on the opening
+picks and on all \revCorrectionPicks{} choices, respectively.
+We use each drafter's recorded inputs as in Table~\ref{tab:update}.
+Gain and Loss refer to all choices.}
+\label{tab:corrections}
+\results[7pt]{corrections}
 \end{table}
 
-The files cover different spans of play, so Table~\ref{tab:window} restricts
-each set to its first \oosWindowDays{} days. FRA rises to
-\oosFRAWindowTopOne\% and TRK to \oosTRKWindowTopOne\%, and the order of the
-three sets stays the same. So the order does not come from the lengths of the
-files. The rise itself has a cause, which Section~\ref{sec:weeks} takes up:
-agreement on a new set falls as the set ages, and the FRA file covers the most
-weeks.
+Changing the score of Terminal Criticism alone gives us
+\revTCOnlyGain{} points (Table~\ref{tab:corrections}). Changing
+all eleven gives us \revMentionedGain{}. Had we left all
+eleven scores alone and changed the other 284 we would have
+gained \revRemainingGain{} points. On the
+\revAbsentPacks{} opening packs containing none of the eleven,
+agreement increases from \revAbsentBefore\% to \revAbsentAfter\%
+with the full correction.
 
-\begin{table}[tb]
+Of course, had we known the results of the first week we
+might have chosen quite a different eleven. If we change
+just the score of card $i$, the denominator in~\eqref{eq:choice}
+is multiplied by $1+p_{it}(0)(\exp(\widehat b_i)-1)$ each time
+the card is offered. Thus we can calculate the increase in log
+likelihood on the first week's picks for each card separately.
+Terminal Criticism comes first. Using the corrections to the first
+eleven together we gain \revBestEleven{} points
+(Table~\ref{tab:corrections}). We still have quite a bit to gain
+by changing the other scores.
+
+\section{Echoed Pairs}
+\label{sec:pairs}
+
+Let us return to the two Ajanis. In the \revAjaniFirstOnly{}
+opening packs containing Ajani Unrelenting but not Ajani Resolute
+the drafters took Ajani Unrelenting \revAjaniTakenFirstOnly{} times.
+In the \revAjaniSecondOnly{} packs containing just the other Ajani
+they took him \revAjaniTakenSecondOnly{} times. For the Garruks the
+corresponding numbers are \revGarrukTakenFirstOnly{} out of
+\revGarrukFirstOnly{} and \revGarrukTakenSecondOnly{} out of
+\revGarrukSecondOnly. Thus, even if we had never seen either
+pair together, we might well have expected a much closer
+race between the Garruks.
+
+To put a number on this, suppose we are told that both $i$
+and $j$ were offered and that the drafter took one of them.
+By~\eqref{eq:choice} the
+conditional probability of taking $i$ is
+\begin{equation}
+ q_{ij}(b) :=
+ \frac{p_{it}(b)}{p_{it}(b)+p_{jt}(b)}
+ =\frac{\exp(s_i+b_i)}{\exp(s_i+b_i)+\exp(s_j+b_j)}.
+ \label{eq:pair}
+\end{equation}
+Here $s_i$ and $s_j$ are the scores in our September ranking.
+The other cards in the pack drop out.
+
+The two Garruks, for example, had scores of \revGarrukOneScore{}
+and \revGarrukTwoScore. Thus with $b=0$, doing the calculation
+before rounding the scores, we would have given Garruk, Veiled
+Butcher probability
+\[
+ q_{ij}(0)=\frac{1}{1+\exp(s_j-s_i)}\simeq\revGarrukForecast\%,
+\]
+compared with the actual $\revGarrukFirst/\revGarrukChoices
+\simeq\revGarrukObserved\%$. For Ajani Unrelenting the
+corresponding numbers are \revAjaniForecast\% and
+\revAjaniObserved\%. We made this comparison after seeing
+the picks.
+
+There are 33 uncommon, seven rare and three mythic rare
+\href{https://magic.wizards.com/en/news/feature/collecting-reality-fracture}{echoed pairs}.
+We can identify all 43 from the opening packs alone.\footnote{For
+two cards of the same rarity, divide the number of packs containing
+both by the geometric mean of their numbers of offers. For all
+43 pairs this ratio exceeds 0.60. For every other pair of
+uncommons, rares or mythic rares it is less than 0.14. Each pack has one
+such pair except for \revDoublePacks{} packs with two.}
+On \revPairChoices{} of the \revPairPacks{} first picks the
+drafter took one of the two cards in such a pair. All but
+one pair enter this count. The two Yargles appeared together
+\revYarglePacks{} times and nobody took either.
+
+For each pair we set aside every pack containing both cards, even
+if neither was taken. We call the remaining opening packs
+\emph{separate offers}. We keep even those containing neither
+card, since these help us value the other cards in the packs.
+We estimate~\eqref{eq:estimate} on the separate offers and
+use~\eqref{eq:pair} on the packs we set aside. We do this twice, once using the September scores and
+once setting them all to zero. Thus in the second case we have
+just a list of card values estimated from the other packs.
+We use both earlier and later drafts in this calculation.
+
+\begin{table}[htb]
 \centering
-\caption{Agreement in Traditional Draft. \oosnote{t4_traddraft}}
-\label{tab:trad}
-{\small
-\setlength{\tabcolsep}{6pt}
-\begin{tabular}{llrrlr}
-\oostable{t4_traddraft}
-\end{tabular}
-}
+\caption{Choices between two cards of an echoed pair. Rate gives
+agreement in percent and Loss is in nats per choice. Other 41 omits
+the Ajanis and the Garruks. The last two columns use the first
+week for estimation and the \revLatePairChoices{} choices on
+days 8 through 19 for the comparison.}
+\label{tab:pairs}
+\results[5pt]{pairs}
 \end{table}
 
-Table~\ref{tab:trad} repeats the headline for Traditional Draft. Agreement
-differs from Premier Draft by \oosFRATradMinusPremier{} points on FRA and by
-\oosTRKTradMinusPremier{} points on TRK. The second population moves
-agreement by less than a point, and in opposite directions on the two sets, so
-it does not change the reading of Table~\ref{tab:headline}.
+On the \revPairChoices{} choices we expected the drafters to take
+the card we ranked higher \revPairExpected{} times. They took it
+\revPairFirst{} times. Thus we were off by just \revPairSeptNet{}
+picks.
 
-\subsection{Draft Position}
-\label{sec:position}
+Now consider Kiora of Fire and Ashes. On the \revKioraChoices{}
+occasions on which a drafter took one of the two Kioras, we
+expected this one to be taken \revKioraExpected{} times.
+The actual number was \revKioraFirst. For Samut, Tyrant of Naktamun we
+expected \revSamutExpected{} out of \revSamutChoices{} and got
+\revSamutFirst{} (Figure~\ref{fig:pairs}). If we take the absolute
+value of the error for each pair before adding, we are off by
+\revPairSeptAbsolute{} picks.
 
-\begin{figure}[tb]
+\begin{figure}[htb]
 \centering
-\includegraphics[width=\textwidth]{figs/oos/f1_top1_by_position.pdf}
-\caption{Agreement by pick within each pack. \oosnote{f1_top1_by_position}}
-\label{fig:position}
+\includegraphics[width=\linewidth]{data/adaptation/pairs.pdf}
+\caption{When the drafter took one of the two cards, how
+often was it the one we ranked higher in September? We plot
+this fraction against our estimate for each of the 42 pairs.
+The area of a circle is proportional to the number of choices.
+The two solid circles denote Kiora and Samut. On the right
+we correct the September scores using the separate offers. The
+card whose probability we estimate is the same in both panels,
+even if we have changed our minds about the order.}
+\label{fig:pairs}
 \end{figure}
 
-Figure~\ref{fig:position} splits agreement by pick within each pack. The
-shape is the same on all three sets and in all three packs. Agreement is
-\oosPositionFirstMin\% to \oosPositionFirstMax\% at the first pick of a pack,
-drops to \oosPositionLowMin\% to \oosPositionLowMax\% at pick
-\oosPositionLowPicks, and then climbs to \oosPositionLastMin\% to
-\oosPositionLastMax\% at the last pick with a choice. Chance climbs too, from
-\oosChancePickOne\% at the first pick to \oosChanceLastFree\% at the last
-choice, because the pack loses one card at each pick. Intuitively, the first
-pick of a pack often holds one card that most drafters agree on. Once it is
-gone, the next few picks choose among cards of similar value, and the
-drafter's own colors and taste decide.
+Consider the two solid circles. Using the separate offers
+we would have expected Kiora of Fire and Ashes to be taken
+\revKioraRevised{} times and Samut, Tyrant of Naktamun
+\revSamutRevised{} times. In both cases we are now quite close.
+For Kiora we get considerably closer without changing a single
+prediction of which card the drafter will take.
 
-FRA has the lowest agreement of the three sets at \oosPositionFRALowest{} of
-the \oosPositionsFree{} positions with a choice. Its lower headline is thus
-spread over the whole draft.
+We get \revGarrukApart\% for
+Garruk, Veiled Butcher and \revAjaniApart\% for Ajani Unrelenting.
+We reverse the order of \revPairReversed{} of the 43 pairs.
+Curiously, our error on adding up the picks has increased from
+\revPairSeptNet{} to \revPairApartNet{}. The sum of the
+absolute errors, however, has fallen from \revPairSeptAbsolute{}
+to \revPairApartAbsolute. Agreement increases from
+\revPairSept\% to \revPairApart\% and log loss falls from
+\revPairSeptLoss{} to \revPairApartLoss{} (Table~\ref{tab:pairs}).
+Estimating the list without DraftFM gives the same order within
+each pair.
 
-\subsection{Calibration}
-\label{sec:calibration}
+For the last two columns we can also use the first week's joint
+offers. We estimate~\eqref{eq:estimate} again using all the
+opening picks in that week. Finally, suppose we simply count the
+choices of $i$ and $j$ when both were offered. We add half a pick
+to each count and divide the first by their sum. Thus we give
+each card probability $1/2$ if neither has been taken.
 
-\begin{figure}[tb]
+On days 8 through 19 we predict \revLatePairDirect\% of the
+choices correctly using just the joint offers and
+\revLatePairList\% using a list estimated from just the
+separate offers. The two rules differ on \revDifferentChoices{}
+picks involving \revDifferentPairs{} pairs of cards.
+On these picks we get \revJointRight{} right with the joint
+offers and \revSeparateRight{} with the separate offers, a
+difference of \revExtraPairs{}.
+
+On the Garruks alone we gain \revGarrukAdvantage{} picks.
+With the joint offers we would have
+picked Garruk, Veiled Butcher and been right
+\revGarrukJointRight{} times. With the separate offers we
+would have picked Garruk, Curse Breaker and been right
+\revGarrukSeparateRight{} times. Thus had we left out
+the two Garruks we would have done better by
+\revOtherPairs{} picks using the separate offers.
+
+Over all \revLatePairChoices{} choices the gain is
+\revPairDiff{} percentage points with a standard error of
+\revPairError.\footnote{Each draft contributes at most one
+choice. We hold the first week's estimates fixed.}
+
+The reduction in log loss of \revPairLossDiff{} (SE
+\revPairLossError) is rather more interesting. A single pair
+of cards accounts for \revFblthpShare\% of it. Moreover, on
+this pair the two rules agree on which card to take.
+
+\subsection{The Date of the Pick}
+\label{sec:dates}
+
+In week 1 the drafters took Fblthp, Knows the Way in
+\revFblthpWeek{} of the \revFblthpWeekTotal{} choices between
+the two Fblthps. Thus our two estimates of the probability of
+taking this card over Fblthp, Impossibly Lost are
+\revFblthpDirect\% using just these picks and \revFblthpList\%
+using just the packs in which the cards appeared separately.
+On days 8 through 19 the drafters took Fblthp, Knows the Way
+\revFblthpTest{} times in \revFblthpTestTotal{} choices
+(\revFblthpTestRate\%). After day 19 they took him just
+\revFblthpLate{} times in \revFblthpLateTotal{} choices. We get
+the same reversal among experienced drafters and among the rest.
+
+With the counts we save \revFblthpSaving{} nats on the
+\revFblthpOthers{} picks we miss either way and give back
+\revFblthpCost{} on the \revFblthpTest{} we get right. Thus
+we save \revFblthpNet{} of the \revFblthpBoth{} nats by being
+less sure of Fblthp.
+
+Should a draft on the first day count as much as one at the
+end of the week? Of the \revTimeAll{} choices in
+week 1 of FRA, just \revTimeSubset{} were made on the last
+two dates for which we have drafts.
+
+Suppose we count a draft twice as much as one made two days
+earlier. For a pick on day $d$ we multiply its log probability
+in~\eqref{eq:estimate} by
+$2^{(d-7)/2}$, rescaling the weights to average one. We make no
+change to the penalty. We do this for all the cards in all three
+expansions, having seen what happened to the Fblthps in FRA.
+
+\begin{table}[htb]
 \centering
-\includegraphics[width=\textwidth]{figs/oos/f3_calibration.pdf}
-\caption{Calibration on the non-forced picks of each set, in \oosCalBins{}
-bins of equal size by the model's top probability. Left: agreement against
-mean top probability, with the diagonal of perfect calibration. Right: mean
-top probability minus agreement. Every bin of every set lies below the
-diagonal, so the non-forced ECE equals the mean top probability minus
-agreement.}
-\label{fig:calibration}
+\caption{The same choices on days 8 through 19 as in
+Table~\ref{tab:update}. Four, Two and One give the number of
+days it takes for a draft's weight to halve. We give the three
+expansions equal weight. Gain is the increase in agreement in
+percentage points and Fall the reduction in log loss in nats
+relative to the first row. Parentheses give paired standard
+errors.}
+\label{tab:dates}
+\results[4pt]{dates}
+\end{table}
+
+We gain \revTimeGain{} points (Table~\ref{tab:dates}). We
+do better still by using just days five through seven.
+
+Let us keep all the drafts and allow the scores to change.
+In~\eqref{eq:choice} replace $b_i$ on day $d$ by
+\[
+ b_i+c_i\frac{d-4}{6}
+\]
+and in~\eqref{eq:estimate} replace $b_i^2$ by $b_i^2+c_i^2$.
+Thus $c_i$ is the change in the score from day 1 to day 7.
+We keep the day 7 correction $\widehat b_i+\widehat c_i/2$
+for all later picks.
+
+Relative to the first row we gain \revHOBTimeGain{} points in HOB,
+\revFRATimeGain{} in FRA and \revTRKTimeGain{} in TRK. Omitting
+every offer of either Fblthp we still gain \revTimeOther{} points
+in FRA. On the first pick of the draft we gain
+\revTimeOpening{} points on average over the three expansions.
+
+Let us go back to the two Fblthps. Giving everyone a win
+rate of 55\% and 100 games, as we did for the September ranking,
+we gain \revTimeFixed{} points over the entire draft. On the
+first pick, even allowing for the trend, we give Fblthp, Knows
+the Way probability \revFblthpTrend\% against Fblthp, Impossibly
+Lost. We still have them in the wrong order.
+
+\section{The Three Packs}
+\label{sec:packs}
+
+As we go through a pack, two things happen at once. Our pool gets
+larger and the number of cards to choose from gets smaller. When
+we open the next pack we are back to a full pack, but we keep our
+pool. Thus we can hold the number of choices constant by taking the
+\revMatchedDrafts{} test drafts in which the drafter opened three
+packs of fourteen distinct cards each. We compare the first picks of
+those three packs in Figure~\ref{fig:packs}.
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=\linewidth]{data/adaptation/openers.pdf}
+\caption{Agreement on the first pick of each pack. Within each panel
+all three picks are by the same drafters. There are \revHOBPacks{}
+HOB, \revFRAPacks{} FRA and \revTRKPacks{} TRK drafts. The list and
+the update use all the choices in week 1.}
+\label{fig:packs}
 \end{figure}
 
-Figure~\ref{fig:calibration} sorts the non-forced picks of each set into
-\oosCalBins{} bins of equal size by the model's top probability. Every bin of
-every set lies below the diagonal. That means the model is overconfident
-everywhere: when it gives its top card a probability $p$, the drafter takes
-that card less often than $p$. Over all non-forced picks its mean top
-probability is \oosHOBAllNonForcedMeanTopProb\%,
-\oosFRAAllNonForcedMeanTopProb\% and \oosTRKAllNonForcedMeanTopProb\% on HOB,
-FRA and TRK, against agreement of \oosHOBAllNonForcedTopOne\%,
-\oosFRAAllNonForcedTopOne\% and \oosTRKAllNonForcedTopOne\%. No bin lies
-above the diagonal, so these gaps of \oosHOBAllNonForcedECE{},
-\oosFRAAllNonForcedECE{} and \oosTRKAllNonForcedECE{} points are also the
-non-forced ECE. The gap peaks in the bins where the top probability is
-\oosTRKCalMaxGapAt\% to \oosHOBCalMaxGapAt\%, at \oosHOBCalMaxGap{} points on
-HOB, \oosFRACalMaxGap{} on FRA and \oosTRKCalMaxGap{} on TRK.
+On the first pick of the draft the list beats the update by
+\revHOBFirst{} points in HOB, \revFRAFirst{} in FRA and
+\revTRKFirst{} in TRK. On the third pack it trails by \revHOBThird{} points in HOB,
+\revFRAThird{} in FRA and \revTRKThird{} in TRK. The list puts
+two cards in the same order each time it sees them. By the third pack,
+two people opening the very same cards can have quite different uses
+for them.
 
-On the development sets the non-forced ECE ran from \oosDevECEMin{} to
-\oosDevECEMax{} points \citep{ward2026draftfm}. HOB and TRK fall inside that
-range, and FRA lies above it. The model's confidence also moves less across
-the three sets than its agreement does. Thus the model's confidence says
-little about how hard a set is, and its overconfidence is largest on FRA, the
-set where its agreement is lowest.
+\begin{samepage}
+There is one respect in which we have made no change at all
+to DraftFM. For any two cards $i$ and $j$ in the pack,
+by~\eqref{eq:choice},
+\begin{equation}
+ \log\frac{p_{it}(\widehat b)}{p_{jt}(\widehat b)}
+    = s_{it}-s_{jt}+\widehat b_i-\widehat b_j .
+ \label{eq:odds}
+\end{equation}
+Suppose changing a card in the pool from white to black doubles the
+odds of taking $i$ over $j$ in the original model. It doubles the odds
+in the updated model as well, since $\widehat b_i-\widehat b_j$ cancels when
+we take the difference of the two log odds. Thus we can change our
+opinion of every card and leave the effect of the pool on the
+relative odds exactly as it was.\par
+\end{samepage}
 
-\section{Weeks Since Release}
-\label{sec:weeks}
-
-The numbers of Table~\ref{tab:headline} average over every week that a file
-covers. This section splits
-agreement by week since release. Day 0 is the earliest draft date in a set's
-file, and week $k$ holds days $7(k-1)$ to $7k-1$. A week is partial if it has
-fewer than \oosPartialMinDates{} dates with data or fewer than
-\oosPartialMinPicks{} picks. We chose this split after we had seen the
-results on all three sets, so for them it is descriptive. The forecast of
-Section~\ref{sec:nau} is the test.
-
-\subsection{All Picks}
-\label{sec:weeks-all}
-
-\begin{table}[tb]
+\begin{table}[htb]
 \centering
-\caption{Agreement by week since release. \oosnote{t5_by_week}}
-\label{tab:by-week}
-{\small
-\setlength{\tabcolsep}{6pt}
-\begin{tabular}{llrrrrrr}
-\oostable{t5_by_week}
-\end{tabular}
-}
+\caption{Agreement in percent on the same dates as
+Table~\ref{tab:update}. The first three columns use all choices on the
+first one, three or seven days to fit the update. The last four fit
+both rules to just the opening picks of week 1 and score them separately
+on the opening and subsequent picks of each test draft.}
+\label{tab:controls}
+\results{controls}
 \end{table}
 
-\begin{figure}[tb]
+Even the first day alone takes agreement in FRA from
+\revFRAOriginal\% to \revFRAOneDay\% (Table~\ref{tab:controls}).
+If we fit both rules to just the opening picks of week 1, they do
+about equally well on opening picks. The update still has a large
+advantage over a fixed list on the remaining picks.
+
+\begin{table}[htb]
 \centering
-\includegraphics[width=\textwidth]{figs/oos/f2_top1_by_week.pdf}
-\caption{Agreement by week since release. \oosnote{f2_top1_by_week}}
-\label{fig:by-week}
+\caption{Agreement in percent after day 19 and in Traditional Draft.
+We omit forced picks and use the estimates from the first week of
+Premier Draft without fitting them again. The HOB observations after day 19 are from the
+longer file dated November 22.}
+\label{tab:transfer}
+\results{transfer}
+\end{table}
+
+The improvement also persists after day 19 and carries over to
+Traditional Draft (Table~\ref{tab:transfer}). The original HOB ranking
+agrees with \revLateHobRate\% of the \revLateHobPacks{} opening picks
+on the additional dates, down from \revHOBSealedAllTopOne\% on the
+first nineteen days. On the \revLateShared{} packs covered by the
+five reviews from August 30 to September 22, Limited Level-Ups now
+beats us \revLateMarc\% to \revLateDraft\% even among all drafters.
+
+Of course, the win rates and games played in a file can
+themselves change. In the \revCommonDrafts{} HOB drafts in
+both files we find the same picks, but at least one of
+these two numbers differs in \revChangedInputs{} drafts.
+In \revChangedGroup{} we would change our answer to whether
+the drafter was experienced. We cannot tell which games entered
+the calculation. Repeating Table~\ref{tab:update} on the
+common drafts gives us a gain of \revSeptemberGain{} points
+with the September file and \revNovemberGain{} with the
+November file.
+
+To see how much this matters let us give everyone the same
+record, 55\% and 100 games, both in fitting and in scoring.
+With one correction per card we lose \revHOBFixedCost{}
+percentage points in HOB, \revFRAFixedCost{} in FRA and
+\revTRKFixedCost{} in TRK. Suppose, however, we use the
+records to decide whose drafts to learn from. Estimating the
+corrections on just the experienced drafters in week 1 and
+again predicting everyone's picks we gain
+\revHOBExperiencedGain{}, \revFRAExperiencedGain{} and
+\revTRKExperiencedGain{} points, respectively, over the
+estimates with the same record for all.
+
+At this point it would seem that even with a week's drafts we
+still have considerable use for DraftFM. The comparison with a
+fixed list, however, gives DraftFM rather too much credit. If
+we can estimate the value of each card from a week's picks,
+perhaps we can also estimate how that value depends on the
+cards already taken and passed.
+
+\subsection{Sixty-Four Lists}
+\label{sec:lists}
+
+Suppose, for the moment, that each drafter uses one of two lists.
+Both lists give every card a value which stays the same throughout
+the draft. We know both lists but have no idea which one our
+drafter is using.
+
+Let us give the two lists equal weights. On the first pick
+the drafter takes a card to which the first list gave
+probability 0.4 and the second 0.1. By Bayes' rule the odds
+on the first list are now $0.4/0.1=4$ to one. Thus on the
+second pick we use weights 0.8 and 0.2. If the same thing
+happens again the odds become sixteen to one.
+
+Let us try this with 64 lists. For list $j$ we estimate a number
+$b_{ij}$ for each card $i$ and an initial weight $w_j$. We set
+$s_{it}=0$ in~\eqref{eq:choice} and use $b_{ij}$ in place of
+$b_i$ to get a probability $p_{itj}$. Thus, just before pick $t$
+the weight on list $j$ is
+\begin{equation}
+ w_{tj}:=\frac{w_j\prod_{u<t}p_{y_u u j}}
+  {\sum_k w_k\prod_{u<t}p_{y_u u k}}.
+ \label{eq:weights}
+\end{equation}
+Our probability of taking $i$ is $\sum_j w_{tj}p_{itj}$.
+We estimate the lists and their initial weights from the first
+week's drafts.\footnote{For each draft we take the logarithm of
+the denominator in~\eqref{eq:weights} after including the last
+pick. We maximize the sum of these logarithms less
+$\tfrac12\sum_{i,j}b_{ij}^2$, requiring the weights to sum to one
+and each to be at least 0.001. We start with one list and double
+the number of lists six times.}
+
+\begin{table}[htb]
+\centering
+\caption{The first pick of each pack in the same \suppListEarly{}
+drafts as in Figure~\ref{fig:packs}. We give the three expansions
+equal weight and, wherever we use DraftFM, give everyone a win
+rate of 55\% and 100 games. Agreement is in percent and loss in
+nats per choice. The last two rows use the estimates in
+Section~\ref{sec:sample}.}
+\label{tab:lists}
+{\small\setlength{\tabcolsep}{5pt}\input{data/supplement/packs.tex}}
+\end{table}
+
+Consider the first row of Table~\ref{tab:lists}. On the first
+pick of the draft we are right \suppScaleFirst\% of the time.
+Yet the probability we give the card we pick averages only
+\suppScaleBefore. How much better could we do on log loss
+without changing a single pick?
+
+Suppose we square the probabilities and divide by their new
+sum. Odds of three to one become nine to one. More generally,
+we can use any positive power. For each expansion we choose the
+power which maximizes the likelihood of the first picks of
+the drafts in week~1.
+Our loss on the first pick falls to \suppScaleList. Doing the
+same thing for DraftFM with one correction per card gives
+us \suppScaleUpdate.
+
+Let us keep these estimates and try the \suppListLater{} drafts
+after day~19 in which we again have three packs of fourteen.
+On the first pick the list gives our choice an average probability
+of \suppScaleFirstProb{} and we are right \suppScaleFirstHit\%
+of the time. On the first pick of pack three it gives us
+\suppScaleThirdProb{} and we are right \suppScaleThirdHit\% of the time.
+
+What if we had more than one list? On the first pick of pack
+three in Table~\ref{tab:lists} we go from \suppListThird\% with
+one list to \suppListBoth\% with 64,
+doing even better than the \suppListUpdate\% with DraftFM and
+one correction per card. Using just the first pack to set the
+weights on the 64 lists we predict \suppListFirst\% correctly.
+Using just the second pack gives us \suppListSecond\%. Thus,
+having seen the picks in the second pack, we would have done
+better to forget the first pack altogether.
+
+Let us see what happens if we forget just part of it. Suppose
+the odds on the first list in our example were sixteen to one
+at the end of the first pack. If we give the first pack half
+weight, we begin the second at four to one, since $\sqrt{16}=4$.
+More generally, we raise each of the factors from the first pack
+in~\eqref{eq:weights} to the power $c$.
+
+Write $q_i(c)$ for the resulting probability of taking card $i$ on
+the first pick of pack three. Suppose we believed our model,
+i.e., that the probabilities were $q_i(1)$. If the drafter took
+$i$, using the first pack would save us $\log\{q_i(1)/q_i(0)\}$
+in log loss. Thus we would expect to save
+\[
+ \sum_i q_i(1)\log\frac{q_i(1)}{q_i(0)}\geq 0,
+\]
+where the inequality follows from $\log x\leq x-1$ applied
+to $x=q_i(0)/q_i(1)$. We expected to save \suppListExpected{}
+nats per choice. We lost \suppListWrong.
+
+\begin{table}[htb]
+\centering
+\caption{The first pick of pack three. Weight is $c$. Expected
+and Actual give the reduction in loss in nats relative to the first
+row. For Expected we average $\log\{q_i(c)/q_i(0)\}$ over the
+fourteen cards with weights $q_i(1)$. For Actual we use the card
+taken. Parentheses give paired standard errors by draft.}
+\label{tab:weights}
+{\small\setlength{\tabcolsep}{6pt}\input{data/supplement/weights.tex}}
+\end{table}
+
+We tried the intermediate weights in Table~\ref{tab:weights}
+after seeing the results at zero and one on days 8 through 19.
+We set out to compare zero with one and zero with a half on the
+\suppListLater{} drafts after day 19.
+
+At full weight the first pack increased our loss in all three
+expansions. At half weight
+it reduced our loss in all three, by \suppListGain{} on average
+(SE \suppListGainSE). Thus the first pack was of some use after all.
+
+Of course, one can open a good red card, take it and end up
+drafting a blue and black deck. Suppose the red card
+was the one to which our first list gave probability 0.4 and
+the second 0.1. In~\eqref{eq:weights} that pick multiplies the
+odds on the first list by four just as surely on the twenty-ninth
+pick as on the second.
+
+\subsection{How Many Drafts Do We Need?}
+\label{sec:sample}
+
+Suppose we dispense with the lists altogether and estimate, for
+each card, both how it affects the values of the other cards and
+how they affect its value. We do so with two vectors of sixteen
+numbers each (Appendix~\ref{sec:calculation}). Without using
+DraftFM at all we now get \suppListVectors\% right on the first
+pick of pack three.
+
+Consider now all the choices in Table~\ref{tab:update}.
+As in Table~\ref{tab:lists} we give everyone a win rate of 55\%
+and 100 games and weight the three expansions equally. We
+predict \revWeekWithout\% of these choices correctly without
+DraftFM and \revWeekFull\% with it. Thus omitting DraftFM
+costs us \revWeekWithoutGain{} points. Omitting the cards
+passed instead costs us \revWeekTakenGain{} points.
+
+Now let us draw 256 drafts from week 1 of each expansion.
+We do this three times, giving the nine samples equal weight.
+Of course, we still have only three expansions. The samples
+can overlap and we predict the very same picks on days 8
+through 19 each time. We get \suppShortAlone\% right with the vectors alone,
+\suppShortCorrection\% with DraftFM and the correction
+in~\eqref{eq:estimate} and \suppShortFull\% with both.
+
+Thus omitting DraftFM from the full model costs us
+\suppAfter{} percentage points. Omitting the vectors and
+keeping DraftFM and the correction costs us just
+\suppShortIncrement{} points. In each case we estimate
+the model all over again. With 4,096 drafts the
+corresponding costs are \suppLargeGain{} and \suppLargeIncrement{}
+points, respectively (Figure~\ref{fig:sample}).
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=\linewidth]{data/supplement/drafts.pdf}
+\caption{Agreement on Premier Draft choices on days 8 through 19
+and gains in percentage points. We calculate differences before
+rounding. Week uses all \suppHOBDrafts{} HOB, \suppFRADrafts{}
+FRA and \suppTRKDrafts{} TRK drafts in week 1.}
+\label{fig:sample}
 \end{figure}
 
-Table~\ref{tab:by-week} and Figure~\ref{fig:by-week} give agreement by week.
-On each unseen set it falls from the first week to the third: on HOB from
-\oosHOBWeekOneTopOne\% to \oosHOBWeekThreeTopOne\%, on FRA from
-\oosFRAWeekOneTopOne\% to \oosFRAWeekThreeTopOne\% and on TRK from
-\oosTRKWeekOneTopOne\% to \oosTRKWeekThreeTopOne\%. That is a drop of
-\oosUnseenDropWeekThreeMin{} to \oosUnseenDropWeekThreeMax{} points. FRA,
-the set with the longest file, keeps falling to \oosFRAWeekFiveTopOne\% in the
-fifth week. The standard error of a full week is at most \oosWeekSEMax{}
-points, so each drop is many times its sampling error.
+In our first calculation the advantage of having DraftFM at
+256 drafts was \suppBefore{} points. We had allowed up to 24
+passes through the data in batches of 256 drafts. Thus we had
+changed the weights at most 24 times. In all nine fits without
+DraftFM the number of passes giving us the smallest loss on
+the drafts set aside was 24.
 
-The five sets that the model trained on most recently move the other way.
-Their agreement rises by \oosTrainedRiseWeekTwoMin{} to
-\oosTrainedRiseWeekTwoMax{} points from the first week to the second, and by
-\oosTrainedRiseWeekThreeMin{} to \oosTrainedRiseWeekThreeMax{} points by the
-third on the four sets with a third week. From the third week on, each stays
-within a band of \oosTrainedFlatMax{} points. These sets are in the training
-data, so their level says nothing about prediction, and we use them only for
-the shape over time. Thus on a new set the model loses agreement as the weeks
-go by, while on a set it knows it gains a little and then holds.
+We repeated the calculation allowing up to 192 passes
+(Figure~\ref{fig:sample}). For the nine fits we now chose from
+\suppMinPasses{} to \suppMaxPasses{} passes. With DraftFM we
+had chosen from \suppMinFull{} to \suppMaxFull{} and chose the
+very same numbers again.
 
-\subsection{First Pick}
-\label{sec:weeks-first}
+At 1,024 drafts we get more picks right with DraftFM and
+just the correction in \suppMiddleWins{} of our nine samples.
+With the vectors alone we gain \suppMiddleLead{} percentage
+points of agreement on average but increase log loss by
+\suppMiddleLoss{} nats. Thus at about a thousand drafts,
+which model we prefer depends on which of the two questions we
+ask. Would we like to get more picks right or to do better on
+the probabilities?
 
-The opening pick isolates the change. Every drafter faces a full pack with an
-empty pool, so the choice depends on the cards alone. We compare the model
-there with two tables of the set's own pick rates. Each week's drafts are
-split in two halves by a hash of the draft identifier. On the fit half, a
-card's pick rate is the number of times it was taken at the opening pick over
-the number of opening packs that held it. A card seen fewer than
-\oosFitMinAppearances{} times gets rate zero. A table predicts the card with
-the highest rate in each pack of the score half, and ties split the credit.
-The \emph{own-week table} is fit on the fit half of the same week. The
-\emph{week-1 table} is fit on the fit half of week~1 and used unchanged in
-every later week. The model and both tables are scored on the same packs.
+\subsection{September 19}
+\label{sec:availability}
 
-\begin{table}[tb]
+We have been using the date of the draft. Suppose we had
+wanted to make these predictions at the time. Our first file
+for The Hobbit covers drafts from August 11 to 29. The file
+is dated September 3. We downloaded it on September 19.
+Thus by the time we had even the first week's drafts, everyone
+in our test sample had finished drafting.
+
+We also have a second file. On September 20, 21 and 22 we
+find \suppFileDrafts{} more drafts, with \suppFilePicks{}
+picks on which the drafter had a choice. What could we have
+done with the file we had on September 19?
+
+\begin{table}[htb]
 \centering
-\caption{Opening picks by week: the model against two tables of the set's own
-pick rates. \oosnote{t6_first_pick_by_week}}
-\label{tab:first-pick-week}
-{\small
-\setlength{\tabcolsep}{5pt}
-\begin{tabular}{llllrrrrr}
-\oostable{t6_first_pick_by_week}
-\end{tabular}
-}
+\caption{Agreement in percent on Premier Draft picks with a
+choice. Original is the August model. We add one correction
+per card and then allow the value of a card to depend on the
+cards taken and passed. Week uses the first seven days of play
+in the earlier file and File uses all its drafts. We give
+everyone a win rate of 55\% and 100 games. The first row
+includes the second.}
+\label{tab:available}
+{\small\setlength{\tabcolsep}{4.7pt}\input{data/supplement/available.tex}}
 \end{table}
 
-\begin{figure}[tb]
-\centering
-\includegraphics[width=\textwidth]{figs/oos/f4_fra_first_pick_by_week.pdf}
-\caption{Opening picks of FRA by week. \oosnote{f4_fra_first_pick_by_week}}
-\label{fig:fra-first-pick}
-\end{figure}
+With the August model we get \suppFileBeforeRight{} picks
+right (Table~\ref{tab:available}, second row). With a
+correction for each card, estimated on the entire file,
+we get \suppFileUpdateRight{} right. Estimating the two
+vectors as well gives us \suppFileAfterRight{}. We get
+\suppFileCorrected{} picks right that we had missed with
+just the correction and miss \suppFileLost{} we had gotten
+right. Thus we gain \suppFileGain{} points (SE \suppFileSE)
+over the correction alone. Relative to August we get
+\suppFileNet{} more picks right.
 
-Table~\ref{tab:first-pick-week} gives the result. On the unseen sets the
-own-week table beats the model in every week, by \oosFirstPickOwnLeadMin{} to
-\oosFirstPickOwnLeadMax{} points, against chance of \oosFirstPickChance\%. The
-lead is smallest in the first week of each set. Figure~\ref{fig:fra-first-pick}
-shows FRA: from the first week to the fourth the model falls from
-\oosFRAFirstPickWeekOneModel\% to \oosFRAFirstPickWeekFourModel\%, while the
-own-week table rises from \oosFRAFirstPickWeekOneOwn\% to
-\oosFRAFirstPickWeekFourOwn\%. Later weeks have fewer drafts, so the own-week
-table is fit on less data as a set ages. The equal-drafts column refits it on
-the same number of drafts in every week with enough of them, and there it
-never falls below its first-week level. TRK is the closest case, with
-\oosTRKFirstPickWeekOneEqualN\% in the first week and
-\oosTRKFirstPickWeekThreeEqualN\% in the third.
+We could also ask how we would have done had we gotten the
+file as soon as it was dated. The first and last rows use
+drafts played after the dates on our earlier HOB and TRK
+files, respectively.\footnote{We use the date in the
+\texttt{Last-Modified} field. This tells us the date of the
+file. We do not know when it first became available. The TRK
+file covers play through November 22 and is dated November 26.
+We downloaded it on December 12. We have no earlier FRA file.}
+Only in the second row did we actually have the file before
+the drafts were played. We made all three calculations in
+December.
 
-The week-1 table keeps most of the own-week lead. From the second week on it
-beats the model by \oosFirstPickFrozenLeadMin{} to
-\oosFirstPickFrozenLeadMax{} points, which is at least
-\oosFirstPickFrozenShareMin\% of the own-week lead in the same week. That
-means one week of drafts already holds most of what the model lacks at the
-opening pick, and the later weeks add the rest as the drafters keep moving.
-On MSH and SOS, the model and the own-week table are within
-\oosFirstPickTrainedGapMax{} points of each other in every week, and the model
-leads in all weeks but one. At the opening pick, a few days of drafts tell
-more about a new set than the model does, while on a set the model knows the
-two agree.
-
-\subsection{Reading}
-\label{sec:weeks-reading}
-
-Two stories could explain the weekly drop. (1) A set gets harder to predict as
-it ages, for instance because drafters move on to stranger decks.
-(2) Drafters start from an ordering of the new cards close to the model's and
-move toward an ordering of their own that the model cannot know. The
-pick-rate tables tell the two apart. If the set got harder, a table refit each
-week would lose agreement too. It does not: refit on equal numbers of drafts,
-the own-week table never falls below its first-week level, while on the same
-packs and over the same weeks the model falls by \oosFirstPickModelDropMin{}
-to \oosFirstPickModelDropMax{} points. Agreement also does not fall with the
-age of the model, because TRK, the newest set, scores \oosTRKAllTopOne\%
-against \oosFRAAllTopOne\% for FRA. Thus the evidence favors the second story.
-The drafters' consensus on a new set forms within days of release and keeps
-moving for weeks, away from what the card records alone suggest.
-
-The evidence has two limits. (1) Among the five trained sets, only MSH and SOS
-have the opening pick of most drafts in their public files. So the trained
-side of the first-pick comparison rests on two sets, and MSH covers only two
-weeks. (2) A pick-rate table needs drafts of the set, so it exists only after
-release. It measures what the model lacks and cannot replace a forecast made
-before release. Row (c) of Table~\ref{tab:nau-forecast} turns the weekly drop
-into such a forecast for NAU.
-
-\section{Rankings Before Release}
-\label{sec:sealed}
-
-We published a ranking of every card of HOB and of FRA as a first pick. Each
-ranking was public before its set could be drafted on MTG Arena and cannot
-have changed since.
-Appendix~\ref{app:record} gives where each was published, when, and its
-digest. This section scores both rankings on the opening picks that followed.
-
-A ranking orders the cards of a set by the model's score in one fixed state
-of the draft. That state is a Premier Draft opening pick, with an empty pool
-and the skill inputs at the thresholds that define experienced drafters. We
-score both rankings by the rule published with the FRA ranking. (1) The
-candidates in an opening pack are its distinct cards other than basic lands.
-(2) The ranking's choice is the candidate with the highest score, and it
-scores a hit if the drafter took that card. (3) A pack is left out if any
-candidate has no score. The rule also asks for coverage and ties to be
-reported. Every opening pack of both sets has a score for every candidate, so
-no pack is left out. Exact ties split the credit, and a pick outside the
-candidates counts as a miss. Chance is the credit of a uniform draw among the
-candidates. We also score the model itself on the same packs, with each
-drafter's own skill inputs, and call it the contextual model.
-
-\begin{table}[tb]
-\centering
-\caption{The two rankings published before release, scored on opening picks.
-A ranking's choice in a pack is its highest-ranked card other than basic
-lands, and it scores a hit when the drafter took that card. Coverage is the
-share of opening picks with a score for every offered card. Brackets hold
-95\% percentile intervals from \oosBootstrapResamples{} bootstrap resamples
-of drafts. The last two columns give the contextual model, which also reads
-each drafter's skill inputs, on the same packs. Shares are percentages.}
-\label{tab:ranking}
-{\small
-\setlength{\tabcolsep}{4.5pt}
-\begin{tabular}{lrrllrrr}
-\oostable{t7_sealed_first_pick}
-\end{tabular}
-}
-\end{table}
-
-\subsection{The Hobbit}
-\label{sec:sealed-hob}
-
-The HOB ranking covers \oosHOBRankingNames{} names: the
-\oosHOBRankingScored{} draftable cards and the five basic lands. It was
-published on \oosHOBRankingPublic, before the first draft in the data on
-\oosHOBFirstDateLong.
-
-Table~\ref{tab:ranking} gives the result. The ranking names the drafter's
-card in \oosHOBSealedAllTopOne\% of \oosHOBSealedPacks{} opening packs,
-against chance of \oosHOBSealedChance\%. Among the \oosHOBSealedExpPacks{}
-packs of experienced drafters it scores \oosHOBSealedExpTopOne\%. The
-contextual model scores \oosHOBSealedAllModelTopOne\% on the same packs, and
-the difference of \oosHOBSealedAllMinusModel{} points (95\% interval
-\oosHOBSealedAllMinusModelLo{} to \oosHOBSealedAllMinusModelHi) cannot be told
-from zero. At the opening pick, then, a single list made before release does
-as well as the model that sees each drafter.
-
-\begin{table}[tb]
-\centering
-\caption{The HOB ranking against six other rankings, on the opening packs
-where every source ranks every card (\oosCreatorPacksExp{} of experienced
-drafters and \oosCreatorPacksAll{} of all drafters). Agreement is the share
-of packs in which the source's highest-ranked card is the card taken, in
-percent. The DraftFM row is the HOB ranking of Table~\ref{tab:ranking}. The
-first row gives one value to each card, fit after release on the opening
-picks of HOB's experienced drafters and scored on drafts it did not see.}
-\label{tab:reviews}
-{\small
-\setlength{\tabcolsep}{8pt}
-\begin{tabular}{lrr}
-\oostable{t7b_creators}
-\end{tabular}
-}
-\end{table}
-
-We also compare the HOB ranking with six others: five expert set reviews that
-grade every card and the pick order of the Draftsim app. The earlier note
-scored each of them as a ranking on the opening packs where every source ranks
-every card \citep{ward2026hob}. These are the opening packs without The Black
-Arrow, which Limited Level-Ups leaves ungraded. The Limited Resources review
-grades only commons and uncommons, so it ranks no full pack and has no row.
-Table~\ref{tab:reviews} gives the result. On these packs, among all drafters,
-the HOB ranking agrees with \oosCreatorDraftfmAll\%, ahead of each of the
-other six by
-\oosLeadAllMin{} to \oosLeadAllMax{} points, and the 95\% interval of every
-lead lies above zero.
-
-Experienced drafters are the condition the ranking was made for, and the
-earlier note took them as its main population. Among them
-Limited Level-Ups agrees with \oosCreatorLimitedLevelUpsExp\%,
-\oosLimitedLevelUpsExpAhead{} points more than the ranking (95\% interval
-\oosLimitedLevelUpsExpAheadLo{} to \oosLimitedLevelUpsExpAheadHi). There the
-HOB ranking is level with NicolaiBolas and Nizzahon, as the intervals of its
-leads over them include zero, and ahead of Card Game Base, the Draftsim app
-and the Draftsim review. Thus a ranking made from card records alone led all
-six among all drafters, and one review led it among experienced drafters.
-
-The first row of Table~\ref{tab:reviews} serves only as a reference. It
-learns one value per card from the opening picks of HOB's experienced
-drafters, after release, and it is scored only on drafts outside its fit. It
-agrees with \oosCreatorHobFittedExp\% of the opening picks of experienced
-drafters and \oosCreatorHobFittedAll\% of all drafters, in line with the
-own-week tables of Section~\ref{sec:weeks-first}. So a list learned from the
-set's own picks beats every list made before release by a wide margin, as the
-weekly results lead us to expect.
-
-\subsection{Reality Fracture}
-\label{sec:sealed-fra}
-
-The FRA ranking covers \oosFRARankingNames{} names: \oosFRARankingMain{} cards
-of the main set, the five basic lands among them, and \oosFRARankingGuests{}
-Special Guests, a bonus sheet that can appear in FRA packs. It was generated
-on \oosFRARankingGenerated{} and published before the first Arena draft on
-\oosFRAFirstDateLong. It is scored here for the first time.
-
-The earlier note named experienced drafters as the main population for this
-score \citep{ward2026hob}. Among their \oosFRASealedExpPacks{} opening packs
-the ranking names the drafter's card in \oosFRASealedExpTopOne\% (95\%
-interval \oosFRASealedExpTopOneLo{} to \oosFRASealedExpTopOneHi), and among
-all \oosFRASealedPacks{} packs in \oosFRASealedAllTopOne\%
-(\oosFRASealedAllTopOneLo{} to \oosFRASealedAllTopOneHi), against chance of
-\oosFRASealedChance\%. The contextual model scores
-\oosFRASealedAllModelTopOne\% on all packs, and the difference of
-\oosFRASealedAllMinusModel{} points (\oosFRASealedAllMinusModelLo{} to
-\oosFRASealedAllMinusModelHi) cannot be told from zero. We also score the
-simplest ranking of all, rarity first, which ranks a pack's rarest card
-highest and splits ties. It scores \oosFRASealedAllRarityFirst\% among all
-drafters, and the published ranking leads it by \oosFRARankingLeadRarityFirst{}
-points. The FRA
-ranking therefore repeats the HOB result at a lower level, in line with the
-lower agreement of the model on FRA.
-
-\begin{table}[tb]
-\centering
-\caption{The ten FRA cards that the ranking put highest, and its highest
-uncommon. Rank is the card's place among all \oosFRARankingNames{} names of
-the ranking. Offered counts the opening packs that held the card, and pick
-rate is the share of those packs in which the drafter took it, in percent.
-Observed rank orders the \oosFRACardsRanked{} cards offered at least
-\oosObservedMinOffered{} times by pick rate. Ranks in rarity count only cards
-of the same rarity.}
-\label{tab:fra-cards}
-{\small
-\setlength{\tabcolsep}{5pt}
-\begin{tabular}{llrrrrrr}
-\oostable{t8_fra_cards}
-\end{tabular}
-}
-\end{table}
-
-Table~\ref{tab:fra-cards} lists the ranking's top ten beside what the
-drafters did. Over the \oosFRACardsRanked{} cards offered at least
-\oosObservedMinOffered{} times, the ranking and the drafters' pick rates have
-a rank correlation (Spearman's) of \oosFRASealedSpearman, and
-\oosFRASealedTopTenOverlap{} cards are in both top tens. Six of the ranking's
-top ten are planeswalkers, and the drafters took four of the ten from nine
-packs in ten or more. The two clear misses are Ajani Resolute and Craterclaw
-Colossus, which the drafters passed in most packs. Within each rarity, the
-ranking orders the rares best (rank correlation \oosFRASealedRareSpearman)
-and the uncommons worst (\oosFRASealedUncommonSpearman).
-
-The top uncommon is a clear miss. Terminal Criticism is a two-mana black
-instant that destroys a blue or red creature or planeswalker. The ranking puts
-it at place \oosTCForecastRank{} of \oosFRARankingNames{} and first among the
-uncommons. Drafters took it in \oosTCTaken{} of the \oosTCOffered{} opening
-packs that held it (\oosTCPickRate\%), which puts it at place
-\oosTCObservedRank{} of \oosFRACardsRanked{} and \oosTCObservedRankUncommon{}
-of \oosFRASealedUncommonCards{} uncommons. The earlier note called it a narrow
-card to put first and a prediction to revisit \citep{ward2026hob}.
-Intuitively, at the opening pick a drafter does not know the opponents' colors
-yet, and a removal spell that hits only two colors is a poor first card. The
-model gave a cheap removal spell a high score and did not price its
-restriction.
-
-\section{Forecast for Nauctis}
+\section{A Forecast for Nauctis}
 \label{sec:nau}
 
-\oosNAUName{} (NAU) is the next expansion. It can be drafted on MTG Arena
-from \oosNAUArenaLong, and its tabletop release is on
-\oosNAUReleaseLong.\footnote{\url{https://magic.wizards.com/en/news/feature/collecting-nauctis-the-sunken-realm}}
-This section publishes two forecasts for NAU before it
-can be drafted on MTG Arena: (1) a first-pick ranking of every NAU card and
-(2) intervals for the model's own agreement. It also gives the rules by which
-both will be scored.
+\emph{\revNAUName} is scheduled for release on MTG Arena on
+\revNAUArenaLong.\footnote{\url{https://magic.wizards.com/en/news/feature/collecting-nauctis-the-sunken-realm}}
+We forecast agreement of \revNAUWindowMean\% on the first nineteen
+days. With several million picks one might expect a fairly precise
+forecast. For the purpose of forecasting the result on one more
+expansion, however, we have just three observations.
 
-\subsection{Card Ranking}
-\label{sec:nau-ranking}
-
-The ranking follows the HOB and FRA recipe with no change. The model and the
-rule for its card features are the ones scored in this paper.
-Each NAU card is scored as a Premier Draft opening pick, with an empty pool
-and the skill inputs at the thresholds of experienced drafters, and the scores
-order the set. The ranking covers every card that can appear in a NAU draft
-pack. Basic lands are listed, as for HOB and FRA, and the scoring rule leaves
-them out. Table~\ref{tab:nau-top} shows the highest-ranked cards, and
-Appendix~\ref{app:record} gives the public location of the full ranking, its
-digest and the time it became public. The ranking will be scored by the rule
-of Section~\ref{sec:sealed} on the opening picks of the file named in
-Section~\ref{sec:nau-scoring}.
-
-% The NAU table is added in January 2027, once the full card list is public.
-% Until then a marked placeholder prints in its place.
-\begin{table}[tb]
+\begin{table}[htb]
 \centering
-\caption{The highest-ranked NAU cards as a first pick. Rank is the card's place
-in the ranking of all NAU cards, and in rarity its place among cards of the
-same rarity.}
-\label{tab:nau-top}
-{\small
-\IfFileExists{data/oos/nau_top.tex}{%
-\setlength{\tabcolsep}{6pt}
-\begin{tabular}{rllr}
-\oostable{nau_top}
-\end{tabular}}{%
-\fbox{\parbox{0.8\textwidth}{\centering\textbf{PLACEHOLDER.} The NAU ranking
-table is generated in January 2027, once the full card list is public. The NAU
-row of Table~\ref{tab:record} is added at the same time.}}}
-}
+\caption{Forecasts for Nauctis. Rows (a), (b) and (f) are percentages.
+The remaining rows are differences in percentage points. The intervals
+are for one additional expansion. Only two rankings were published in
+advance, so we give just their mean in (f).}
+\label{tab:nau}
+\results[4.5pt]{forecast}
 \end{table}
 
-\subsection{Agreement}
-\label{sec:nau-agreement}
-
-\begin{table}[tb]
-\centering
-\caption{Forecast of the model's agreement on NAU. \oosnote{t9_nau_forecast}}
-\label{tab:nau-forecast}
-{\small
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{L{0.31\textwidth}rrrrrll}
-\oostable{t9_nau_forecast}
-\end{tabular}
-}
-\end{table}
-
-Table~\ref{tab:nau-forecast} turns the three unseen sets into intervals for
-NAU. For each quantity we take its value on HOB, FRA and TRK and form an
-\oosIntervalLevel\% prediction interval for one new set. With $n$ observed
-values, mean $\bar x$ and sample standard deviation $s$, the interval is
+For each row of Table~\ref{tab:nau} with three observations, let
+$\bar x$ be their mean and $s$ their sample standard deviation. If the
+three observations and the next one are independent draws from the
+same normal distribution, an 80\% prediction interval for the next
+one is
 \begin{equation}
-\bar x \pm t_{0.90,\,n-1}\, s \sqrt{1 + 1/n},
+ \bar x \ \pm\ t_{0.90,2}\,s\sqrt{1+1/3},
 \end{equation}
-where $t_{0.90,\,n-1}$ is the 0.90 quantile of Student's $t$ distribution with
-$n-1$ degrees of freedom. The factor $\sqrt{1+1/n}$ adds the uncertainty of
-the mean to the spread of a new draw. Here $n=3$ and
-$t_{0.90,\,2}=\oosNAUTQuantile$. Of course, three values give a rough
-estimate of the spread, and the normal model is an assumption. Nonetheless,
-the rule is set before NAU is played, and each interval can be checked
-against one number.
+where $t_{0.90,2}=\revNAUTQuantile$ is the 90th percentile of Student's
+$t$ distribution with two degrees of freedom. The factor
+$\sqrt{1+1/3}$ arises because the variance of the difference
+between the next observation and $\bar x$ is $\sigma^2+\sigma^2/3$,
+where $\sigma^2$ is the variance of one observation.
 
-Let us read row (a). Over the first \oosWindowDays{} days the model agreed
-with \oosNAUWindowHOB\%, \oosNAUWindowFRA\% and \oosNAUWindowTRK\% of the
-picks of HOB, FRA and TRK. The mean is \oosNAUWindowMean\% and the standard
-deviation \oosNAUWindowSD{} points, so the interval runs from
-\oosNAUWindowLo\% to \oosNAUWindowHi\%, \oosNAUWindowHalfWidth{} points on
-either side of the mean.
+Thus the interval for agreement runs from \revNAUWindowLo\%
+to \revNAUWindowHi\%. The interval in row (c) lies entirely
+below zero. We are predicting that by the third week we
+will get fewer picks right. The interval in row (e) lies
+entirely above zero. We are also predicting that the model
+will be too sure of its first choice. Of course, with just
+three sets we can say very little about the normal assumption.
+Each interval applies to its own row and several rows use
+the same picks.
 
-Rows (b) and (c) carry the finding of Section~\ref{sec:weeks}. Row (b) is
-agreement in the first week, and row (c) is its change from the first week to
-the third. The interval of row (c), \oosNAUWeekDropLo{} to
-\oosNAUWeekDropHi{} points, lies wholly below zero. That means the forecast
-says agreement on NAU will fall from the first week to the third. If the
-change is above \oosNAUWeekDropHi{} points, for instance if agreement rises,
-row (c) misses, and the reading of Section~\ref{sec:weeks-reading} fails for
-NAU. Row (d) is the gap between experienced and all drafters. Its interval
-includes zero, so it predicts little. Row (e) is the overconfidence of
-Section~\ref{sec:calibration}, and its interval, \oosNAUOverconfLo{} to
-\oosNAUOverconfHi{} points, says the model will again be overconfident.
-Row (f) is the agreement of the first-pick ranking. Only HOB and FRA have a
-ranking, so row (f) gives their mean, \oosNAUSealedMean\%, and no interval.
-With five intervals at \oosIntervalLevel\% each, we expect about four hits if
-the three sets are a fair sample of what NAU will be.
+Our sample will be the first public 17Lands file spanning at least
+nineteen calendar days of Premier Draft, counting from the first
+date of Premier Draft in the file. Should 17Lands combine formats we
+will take just the Premier Draft rows. If no file covers nineteen
+days by April 30, 2027, we will use the latest file then available,
+report its dates and identify any quantity we cannot score.
 
-\subsection{Scoring}
-\label{sec:nau-scoring}
+\begin{samepage}
+Rows (a) through (e) use the August model. Weeks 1 and 3 are days
+1--7 and 15--21, respectively, using the available dates in each.
+Row (d) compares experienced drafters with all drafters on
+days 1 through 19. We use the player categories in the file.
+Row (e)
+subtracts agreement from the mean probability assigned to the model's
+first choice, over all picks with a choice in the file. A row with
+an interval is a hit if the result rounded to two decimal places falls
+between its endpoints, inclusive. We will report every row.\par
+\end{samepage}
 
-The rules below are set before NAU can be drafted on MTG Arena.
+Row (f) concerns the opening picks of all drafters over the whole
+file. We do not yet have the list of draft cards. Once we have it
+we can rank the cards just as we did for HOB and FRA, using the
+same model, card features and inputs. For the ranking to count
+as a forecast it must be public before play begins on MTG Arena.
+In repeating Table~\ref{tab:rankings} we will give the publication
+date and file digest, report coverage and ties and apply the
+rarest-card rule to the same packs. If we miss the release
+date we will say so and leave (f) unscored.
 
-\begin{enumerate}
-\item \emph{Data.} The Premier Draft rows of the first public 17Lands NAU
-draft file whose dates cover days 0 to \oosWindowLastDay, where day 0 is the
-earliest draft date in that file. If 17Lands publishes only a combined file,
-we keep its Premier Draft rows, as for TRK. If no such file is public by April
-30, 2027, we use the last file public on that date and report the days it
-covers.
-\item \emph{Model.} The model scored in this paper, with the NAU card
-features behind the published ranking. No NAU pick enters any fit, design
-choice or calibration of the model before the scoring is reported.
-\item \emph{Measures.} Rows (a) and (d) use days 0 to \oosWindowLastDay.
-Rows (b) and (c) use weeks 1 and 3 as defined in Section~\ref{sec:weeks},
-whether or not they are partial. Row (e) uses the non-forced picks of the
-whole file. The ranking and row (f) use the rule of Section~\ref{sec:sealed}
-on the opening picks of the same file.
-\item \emph{Populations.} All drafters, and experienced drafters for row (d).
-\item \emph{Hits.} A row is a hit if its observed value, rounded to two
-decimals as in Table~\ref{tab:nau-forecast}, lies inside its interval,
-endpoints included. Row (f) has no interval. We report the ranking's
-agreement among all drafters and among experienced drafters, each with its
-95\% interval, beside the mean in row (f) and beside the contextual model and
-rarity first on the same packs, as in Section~\ref{sec:sealed}.
-\item \emph{Report.} We report every row, hit or miss.
-\end{enumerate}
+Only after reporting (a) through (f) will we use any picks of
+Nauctis to choose, estimate or calibrate a model. For (g) we
+will estimate~\eqref{eq:estimate} on days 1 through 7 and compare
+the two models on days 8 through 19. Among picks with a choice
+our forecast for the gain is \revGainForecast{} percentage points.
 
 \section{Conclusion}
-\label{sec:conclusion}
 
-We scored DraftFM, unchanged since \oosModelDate, on the three expansions
-released after it. It agrees with \oosHOBTopOneRound\%,
-\oosFRATopOneRound\% and \oosTRKTopOneRound\% of their picks. That is inside
-the range of the sets withheld during its development and \oosValGapMin{} to
-\oosValGapMax{} points below the sets it trained on. Its two published
-rankings named the drafter's opening pick in \oosHOBRankingRound\% and
-\oosFRARankingRound\% of packs, as often as the model that sees each drafter.
-Among all drafters the HOB ranking led five expert reviews and an app's pick
-order, and among experienced drafters one review led it.
+In September we had the Ajanis in the right order and the
+Garruks in the right order. On the \revPairChoices{} choices
+between cards of an echoed pair we missed the number of times
+people would take the higher ranked card by just
+\revPairSeptNet{}. Had we been told only these three things we
+might have been rather pleased with our ranking. Adding up
+the absolute errors for the individual pairs gives us
+\revPairSeptAbsolute{} picks.
 
-The weekly view shows where the gap to the trained sets comes from. On each
-new set agreement falls as the weeks go by. Meanwhile a table of the set's own
-pick rates keeps or raises its level and beats the model by
-\oosFirstPickOwnLeadMin{} to \oosFirstPickOwnLeadMax{} points at the opening
-pick. Thus the drafters' consensus on a new set forms within days and moves
-away from what the card text suggests, and a model that reads only card
-records cannot follow it. The natural next step is a model that also reads
-the first days of a set's picks. We leave it for later work.
+Did we have to see the two Ajanis together? For each pair we
+estimated a list from the first week's opening packs, leaving
+out every pack containing both cards. We got \revLatePairList\%
+right on days 8 through 19. Counting just the first week's
+choices between the two cards we gained \revExtraPairs{}
+picks. We gained \revGarrukAdvantage{} on the Garruks and
+lost \revOtherPairs{} on the rest.
 
-The forecast for \oosNAUName{} tests these readings with numbers that cannot
-be fit after the fact. If agreement on NAU rises from the first week to the
-third, row (c) of Table~\ref{tab:nau-forecast} misses, and the account of
-Section~\ref{sec:weeks} fails for NAU.
+What if we used all the picks in the first week to estimate
+one list? On the first pick of the \revFRAPacks{} drafts of
+Reality Fracture in Figure~\ref{fig:packs}, the list beats
+DraftFM with one correction per card by \revFRAFirst{}
+percentage points. On the first pick of the third pack,
+in the very same drafts, it loses by \revFRAThird{} points.
+
+By then we have seen twenty-eight picks. We can use them
+to decide which of 64 lists our drafter seems to be using.
+Giving the second pack twice the weight of the first works
+better than giving them equal weight. It also works better
+than forgetting the first pack.
+
+How much use, then, do we have for the drafts of the previous
+32 expansions? With 256 drafts of the new expansion, using
+DraftFM and estimating one correction per card beats
+estimating two vectors per card from scratch in all nine
+samples, by \suppCorrectionLead{} points on average. With
+4,096 drafts we lose in all nine, by \suppVectorsLead{} points.
+
+Of course, we can do both. With 256 drafts, having DraftFM
+is worth \suppAfter{} points of agreement even when we estimate
+the vectors. With 4,096 it is worth \suppLargeGain{}. In The Hobbit we
+would have liked to have had the first week's drafts on
+August 18. We got them on September 19.
 
 \section*{Acknowledgments}
 
-Data from 17Lands.com (CC BY 4.0) and card data from Scryfall. Many thanks to
-the content-creators whose public pre-release evaluations are analyzed in
-Section~\ref{sec:sealed-hob}: Nizzahon, Andrew Quinn, An\v{z}e Mlakar,
-Marc Anderson, and NicolaiBolas. The
-software implementation, statistical analyses, and manuscript preparation
-were carried out with assistance from AI tools, OpenAI's Codex and
-Anthropic's Claude Code. All scientific decisions and the final prose are
-the author's, and responsibility for the results rests with the author
-alone. \emph{Magic: The Gathering} and its card images are property of
-Wizards of the Coast LLC; this independent research is not affiliated with
-or endorsed by Wizards of the Coast.
+I thank Timo Bertram for his comments on the original paper and the
+authors of the set reviews we used in September.
+
+Data from \href{https://www.17lands.com/public_datasets}{17Lands.com}
+(\href{https://creativecommons.org/licenses/by/4.0/}{CC BY 4.0}).
+Card data are from Scryfall.
+OpenAI's Codex and Anthropic's Claude Code assisted with the software,
+analysis and writing. I am responsible for the results.
+\emph{Magic: The Gathering} is a property of Wizards of the Coast LLC.
+This research is independent of Wizards of the Coast.
 
 \medskip
 \noindent I would also like to thank my wife, Sara, who has supported me on
 every journey in life, no matter how big or small.
 
+\clearpage
 \appendix
+\section{The Calculation}
+\label{sec:calculation}
 
-\section{Record}
-\label{app:record}
+Suppose two people each took five black cards in their first
+thirteen picks. Given the cards offered we expected one to take
+two and the other seven. Should we give them the same probability
+of taking a black card to start pack two? We omit the fourteenth
+pick since each had to take the last card.
 
-Table~\ref{tab:record} lists every file behind this paper that a reader can
-check: the two rankings, the manifest published with each, the model and its
-card features, and the 17Lands draft files that we score. A
-reader can download each public file and compare its SHA-256 digest with the
-table. Both ranking manifests name the same model checkpoint and the same
-feature manifest by digest, so the rankings and every score in this paper come
-from one model. The earlier note is public at a fixed commit, given in its
-reference \citep{ward2026hob}.
+Let $N_i$ be the number of times the drafter has taken card $i$ and
+$E_i$ the sum of our probabilities of taking it on the earlier
+picks of this draft. Give each card a number $v_i$, one if it is
+black and zero otherwise. For the two drafters we have
+\[
+ \sum_i N_i v_i = 5,\qquad
+ \sum_i (N_i-E_i)v_i = 5-2=3\quad\text{or}\quad 5-7=-2.
+\]
+Thus we can tell the two drafters apart by the second sum.
 
-\begin{table}[tb]
+Now for each card $i$ let us estimate two vectors $v_i$
+and $w_i$ of sixteen numbers each. We keep both
+sums above and also compute them giving each preceding pick 0.8
+times the weight of the next one. We divide each sum by the square
+root of the sum of the squared weights, using zero before the
+first pick. We omit forced picks in both fitting and scoring.
+
+From the four sums and the position in the draft we calculate a
+vector $z$ of length sixteen and three numbers $a,b,c$.\footnote{We
+use the pack and pick numbers, both scaled to run from zero to one,
+and indicators of the first pick of the pack and of the draft. To
+an affine function of these 68 inputs we add a linear combination
+of 64 hyperbolic tangents of affine functions of the same inputs.}
+Let $s_i$ be the DraftFM score for card $i$ on the next pick.
+We replace it by
+\[
+ d_i+(1+a)s_i+bN_i+cE_i+w_i^\top z.
+\]
+
+As before, we exponentiate the scores and divide by their sum
+over the available cards. We start
+$d_i$ at the correction estimated in \eqref{eq:estimate}.
+We hold the probabilities used in computing $E_i$ fixed at these
+initial estimates as we fit the model separately for each expansion.
+To omit DraftFM we put $s_i=0$ throughout, including in the
+estimation of the initial corrections. To omit the cards passed
+we put $E_i=0$ and drop the two sums involving $N_i-E_i$.
+We estimate the remaining coefficients anew in each case.
+
+We fit the two sets of vectors and the other coefficients by
+minimizing the mean negative log probability of the card taken.
+We start the $d_i$ at the estimates just described and the
+additional adjustment to each score at zero. Thus just before the first
+step we are predicting with one correction per card or, if we
+have left out DraftFM, with one list. We use AdamW with a step
+size of 0.006 and weight decay of 0.03, in batches of 256
+drafts. After each pass we calculate log loss on the drafts
+we set aside. We choose the number of passes that gives the
+lowest loss, start over and fit on all the drafts. For the
+full week we put aside the drafts on days 6 and 7.
+
+\begin{table}[htb]
 \centering
-\caption{Public record of the rankings, the model and the draft files.
-\oosnote{t11_record}}
-\label{tab:record}
-{\scriptsize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{L{0.14\textwidth}L{0.27\textwidth}L{0.29\textwidth}L{0.22\textwidth}}
-\oostable{t11_record}
-\end{tabular}
-}
+\caption{Agreement in percent, averaging the three expansions
+equally. We use the original limit of 24 passes and the same
+estimates from the first week of Premier Draft throughout.
+Later means after day 19. Loss is the mean negative log probability
+in nats on the \suppPremierEarly{} Premier Draft choices on days
+8 through 19. The last row averages probabilities from three fits.}
+\label{tab:estimates}
+{\small\input{data/supplement/methods.tex}}
 \end{table}
 
-\section{Skill Inputs}
-\label{app:skill}
+We can use the first week's picks once more to see what the
+dates tell us. Holding the estimates in Table~\ref{tab:estimates}
+fixed and adding a constant to the score of each card increases
+agreement on days 8 through 19 from \revWeekFull\% to
+\revTrendLevel\%. Allowing this correction to change over the
+week as in Section~\ref{sec:dates} increases agreement to
+\revTrendWith\%. Without DraftFM the corresponding figure is
+\revTrendOnly\%. Repeating the calculation for the last row
+of the table gives us \revTrendMean\%.
 
-The model reads two inputs that describe the drafter, a bucket of the game
-win rate and a bucket of the number of games played. Table~\ref{tab:skill}
-asks how much the scores in the body lean on them. Each pick is scored with
-(1) the drafter's own values, (2) the values of another draft of the same set
-and (3) the most common pair of the set. Nothing else changes, so the scores
-are paired pick by pick. Another draft's values lower agreement by
-\oosSkillPermutedDropMin{} to \oosSkillPermutedDropMax{} points, and the most
-common pair by \oosSkillConstantDropMin{} to \oosSkillConstantDropMax{}
-points. The model's first choice changes on \oosSkillChangedMin\% to
-\oosSkillChangedMax\% of picks, and the changes nearly cancel in agreement.
-So the results in the body rest on the cards and the pool, and the skill
-inputs move them by a fraction of a point. The first paper reports the same
-test with two more conditions, and retrains the model without the skill
-inputs \citep{ward2026draftfm}.
+For Table~\ref{tab:available} we choose the number of
+passes, up to 24, on the last two calendar days of the
+estimation period. We start over and use all the days in the
+period to estimate the model. In each case we hold the
+estimates fixed on the dates in the table.
 
-% The last table is set in the text, so that the references can share its page.
-\medskip
-\noindent\begin{minipage}{\textwidth}
-\captionsetup{type=table}
-\centering
-\caption{Agreement and log loss when the skill inputs change.
-\oosnote{t10_skill_inputs}}
-\label{tab:skill}
-{\small
-\setlength{\tabcolsep}{6pt}
-\begin{tabular}{llrrrrrr}
-\oostable{t10_skill_inputs}
-\end{tabular}
-}
-\end{minipage}
+\paragraph{Choosing the number of passes.}
+For Figure~\ref{fig:sample} we draw three samples per expansion.
+We draw without replacement within each sample and nest the
+smaller samples in the larger.
+We give the nine results equal weight. We set aside a fifth
+of each sample. At 256 drafts, for example, we fit on 205
+drafts from days 1 through 5 and choose the number of passes
+giving the least log loss on 51 from days 6 and 7 (just day 6
+in FRA). We then start over with all 256 drafts. In the longer
+calculation we allow at least 24 passes, stopping after twelve
+successive passes without improvement or at 192, whichever
+comes first.
 
+\renewcommand{\bibfont}{\small}
+\setlength{\bibsep}{3pt}
 \bibliographystyle{plainnat}
 \bibliography{references}
-
 \end{document}

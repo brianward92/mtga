@@ -1,0 +1,14 @@
+\begin{tabular}{lrrrrlrl}
+\toprule
+ & \multicolumn{4}{c}{Agreement} & & \multicolumn{2}{c}{Log loss} \\
+\cmidrule(lr){2-5}\cmidrule(lr){7-8}
+Estimate & HOB & FRA & TRK & Mean & Gain (SE) & Mean & Fall (SE) \\
+\midrule
+Equal weights & 62.85 & 60.59 & 59.62 & 61.02 & -- & 1.0215 & -- \\
+Four days & 63.20 & 60.84 & 59.96 & 61.33 & +0.31 (0.01) & 1.0139 & +0.0076 (0.00004) \\
+Two days & 63.44 & 61.06 & 60.23 & 61.57 & +0.55 (0.01) & 1.0079 & +0.0136 (0.00008) \\
+One day & 63.72 & 61.32 & 60.48 & 61.84 & +0.82 (0.01) & 1.0012 & +0.0203 (0.00013) \\
+Days 5--7 only & 63.75 & 61.47 & 60.53 & 61.92 & +0.90 (0.01) & 0.9991 & +0.0224 (0.00015) \\
+Linear trend & 63.99 & 61.85 & 60.69 & 62.18 & +1.16 (0.02) & 0.9923 & +0.0292 (0.00024) \\
+\bottomrule
+\end{tabular}

@@ -1,23 +1,39 @@
-\begin{thebibliography}{2}
+\begin{thebibliography}{4}
 \providecommand{\natexlab}[1]{#1}
 \providecommand{\url}[1]{\texttt{#1}}
 \expandafter\ifx\csname urlstyle\endcsname\relax
   \providecommand{\doi}[1]{doi: #1}\else
   \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
 
+\bibitem[Bertram et~al.(2024)Bertram, F{\"u}rnkranz, and
+  M{\"u}ller]{bertram2024a}
+Timo Bertram, Johannes F{\"u}rnkranz, and Martin M{\"u}ller.
+\newblock Learning with generalised card representations for ``{Magic: The
+  Gathering}''.
+\newblock In \emph{2024 IEEE Conference on Games (CoG)}, pages 1--8, 2024.
+\newblock \doi{10.1109/CoG60054.2024.10645602}.
+\newblock \href{https://arxiv.org/abs/2407.05879}{arXiv:2407.05879}.
+
+\bibitem[McFadden(1974)]{mcfadden1974}
+Daniel McFadden.
+\newblock Conditional logit analysis of qualitative choice behavior.
+\newblock In Paul Zarembka, editor, \emph{Frontiers in Econometrics}, pages
+  105--142. Academic Press, 1974.
+\newblock URL \url{https://eml.berkeley.edu/~mcfadden/dlmcv10.html}.
+
 \bibitem[Ward(2026{\natexlab{a}})]{ward2026draftfm}
 Brian Ward.
 \newblock {DraftFM}: A foundation model for day-zero drafting in {Magic: The
   Gathering}.
-\newblock arXiv:2608.19568, 2026{\natexlab{a}}.
-\newblock URL \url{https://arxiv.org/abs/2608.19568}.
+\newblock \href{https://arxiv.org/abs/2608.19568}{arXiv:2608.19568},
+  2026{\natexlab{a}}.
 
 \bibitem[Ward(2026{\natexlab{b}})]{ward2026hob}
 Brian Ward.
 \newblock {DraftFM} after release: First picks in {The Hobbit} and a preview of
   {Reality Fracture}.
-\newblock Manuscript dated September 25, 2026.
-  \url{https://github.com/brianward92/mtga/blob/a79b88efd9e720f1a8ecef0413303486e1e42300/paper/draftfm_followup.pdf},
-  2026{\natexlab{b}}.
+\newblock
+  \href{https://github.com/brianward92/mtga/blob/a79b88efd9e720f1a8ecef0413303486e1e42300/paper/draftfm_followup.pdf}{September
+  25 manuscript on GitHub}, 2026{\natexlab{b}}.
 
 \end{thebibliography}

@@ -1,0 +1,14 @@
+\begin{tabular}{lrrrrrr}
+\toprule
+& \multicolumn{3}{c}{Agreement} & \multicolumn{3}{c}{Log loss} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Method & Pack 1 & Pack 2 & Pack 3 & Pack 1 & Pack 2 & Pack 3 \\
+\midrule
+One list & 61.21 & 42.35 & 36.92 & 1.3448 & 1.7526 & 1.8971 \\
+64 lists, initial weights & 58.95 & 42.56 & 37.62 & 1.4503 & 1.7229 & 1.8305 \\
+64 lists, revised weights & 58.95 & 59.34 & 60.22 & 1.4503 & 1.1954 & 1.1575 \\
+DraftFM with one correction per card & 60.42 & 57.83 & 58.26 & 1.1569 & 1.2127 & 1.2068 \\
+Two vectors per card & 62.33 & 62.91 & 63.20 & 1.0729 & 1.0477 & 1.0393 \\
+Two vectors per card with DraftFM & 62.17 & 62.81 & 63.34 & 1.0797 & 1.0499 & 1.0320 \\
+\bottomrule
+\end{tabular}
